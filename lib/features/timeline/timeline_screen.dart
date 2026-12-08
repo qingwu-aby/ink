@@ -9,6 +9,7 @@ import '../../data/db/app_database.dart';
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 import '../relations/relation_editor_sheet.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 /// 关系演化：把「谁和谁的关系从第几章到第几章」画成一条时间带。
 class TimelineScreen extends ConsumerStatefulWidget {

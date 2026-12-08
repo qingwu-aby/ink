@@ -1,3 +1,4 @@
+import '../../core/utils/import_merge.dart';
 import '../../data/db/app_database.dart';
 import 'outline_parser.dart';
 
@@ -137,13 +138,9 @@ Future<OutlineImportOutcome> applyOutlineImport(
     }
 
     final existing = await db.outlineOf(chapterId);
-    String pick(String incoming, String current) {
-      if (incoming.trim().isEmpty) return current;
-      if (mode == OutlineFillMode.skipExisting && current.trim().isNotEmpty) {
-        return current;
-      }
-      return incoming.trim();
-    }
+    String pick(String incoming, String current) =>
+        mergeImportText(incoming, current,
+            overwrite: mode == OutlineFillMode.overwrite);
 
     final goal = pick(row.draft.goal, existing?.goal ?? '');
     final conflict = pick(row.draft.conflict, existing?.conflict ?? '');

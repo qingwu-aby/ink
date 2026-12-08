@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../core/utils/import_merge.dart';
+import '../../core/utils/text_utils.dart';
 import '../../data/db/app_database.dart';
 import '../taxonomy.dart';
 import 'lore_parser.dart';
@@ -47,12 +49,14 @@ Future<LoreImportOutcome> importLore({
   required List<LoreEntryRelation> relations,
   String worldview = '',
 }) async {
+  // 一次设定导入一个事务：几十上百条实体/关系逐条 await，中途失败不能留半套知识库。
+  return db.transaction(() async {
   final existing = await db.entitiesOf(projectId);
   final byName = <String, Entity>{};
   for (final entity in existing) {
-    byName[_norm(entity.name)] = entity;
+    byName[normalizeImportName(entity.name)] = entity;
     for (final alias in decodeAliases(entity.aliases)) {
-      byName.putIfAbsent(_norm(alias), () => entity);
+      byName.putIfAbsent(normalizeImportName(alias), () => entity);
     }
   }
 
@@ -62,7 +66,7 @@ Future<LoreImportOutcome> importLore({
   for (final entry in entries) {
     final name = entry.name.trim();
     if (name.isEmpty) continue;
-    final match = byName[_norm(name)];
+    final match = byName[normalizeImportName(name)];
     if (match != null) {
       final aliases = decodeAliases(match.aliases);
       final fresh = <String>[];
@@ -71,7 +75,7 @@ Future<LoreImportOutcome> importLore({
         if (trimmed.isEmpty) continue;
         if (trimmed == match.name) continue;
         if (aliases.contains(trimmed)) continue;
-        if (byName.containsKey(_norm(trimmed))) continue;
+        if (byName.containsKey(normalizeImportName(trimmed))) continue;
         fresh.add(trimmed);
       }
       final wantSummary = match.summary.trim().isEmpty && entry.summary.isNotEmpty;
@@ -99,9 +103,9 @@ Future<LoreImportOutcome> importLore({
     createdEntities++;
     final created = await db.getEntity(id);
     if (created != null) {
-      byName[_norm(name)] = created;
+      byName[normalizeImportName(name)] = created;
       for (final alias in entry.aliases) {
-        byName.putIfAbsent(_norm(alias), () => created);
+        byName.putIfAbsent(normalizeImportName(alias), () => created);
       }
     }
   }
@@ -115,8 +119,8 @@ Future<LoreImportOutcome> importLore({
   var createdRelations = 0;
   var skippedRelations = 0;
   for (final relation in relations) {
-    final from = byName[_norm(relation.from)];
-    final to = byName[_norm(relation.to)];
+    final from = byName[normalizeImportName(relation.from)];
+    final to = byName[normalizeImportName(relation.to)];
     if (from == null || to == null || from.id == to.id) {
       skippedRelations++;
       continue;
@@ -157,29 +161,12 @@ Future<LoreImportOutcome> importLore({
     skippedRelations: skippedRelations,
     worldviewWritten: worldviewWritten,
   );
+  });
 }
 
 /// 实体表里 aliases 存的是 JSON 数组字符串。
-List<String> decodeAliases(String raw) {
-  if (raw.trim().isEmpty) return const [];
-  try {
-    final decoded = jsonDecode(raw);
-    if (decoded is List) {
-      return [
-        for (final item in decoded)
-          if (item is String && item.trim().isNotEmpty) item.trim(),
-      ];
-    }
-  } on FormatException {
-    // 老数据可能是「甲、乙」纯文本，按分隔符兜底。
-    return raw
-        .split(RegExp(r'[、,，/|;；\s]+'))
-        .map((item) => item.trim())
-        .where((item) => item.isNotEmpty)
-        .toList();
-  }
-  return const [];
-}
+List<String> decodeAliases(String raw) =>
+    parseStringList(raw, splitSpaces: true);
 
 String _normalizeRelationKind(String raw) {
   final text = raw.trim();
@@ -189,5 +176,3 @@ String _normalizeRelationKind(String raw) {
   }
   return 'other';
 }
-
-String _norm(String name) => name.trim().replaceAll(RegExp(r'\s+'), '');

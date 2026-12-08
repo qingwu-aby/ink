@@ -14,7 +14,7 @@ String excerpt(String text, {int max = 60}) {
   return '${flat.substring(0, max)}…';
 }
 
-List<String> parseStringList(String raw) {
+List<String> parseStringList(String raw, {bool splitSpaces = false}) {
   final text = raw.trim();
   if (text.isEmpty) return const [];
   if (text.startsWith('[')) {
@@ -31,8 +31,11 @@ List<String> parseStringList(String raw) {
       // 落到下面的分隔符解析
     }
   }
+  final delimiter = splitSpaces
+      ? RegExp(r'[,，、/|;；\s]+')
+      : RegExp(r'[,，、/;；\n]');
   return text
-      .split(RegExp(r'[,，、/;；\n]'))
+      .split(delimiter)
       .map((e) => e.trim())
       .where((e) => e.isNotEmpty)
       .toSet()
@@ -41,6 +44,37 @@ List<String> parseStringList(String raw) {
 
 String encodeStringList(Iterable<String> values) =>
     jsonEncode(values.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet().toList());
+
+/// 把若干段文字压成一段：按顺序拼、去重、超长时先塞整句再截断。
+///
+/// 卷概要、章概要、总纲草稿都用它，保证「同一份输入得到同一份摘要」。
+String compactSummaries(
+  List<String> summaries, {
+  int maxChars = 260,
+  String joiner = '；',
+}) {
+  final seen = <String>{};
+  final parts = <String>[];
+  for (final raw in summaries) {
+    final text = raw.trim();
+    if (text.isEmpty || !seen.add(text)) continue;
+    parts.add(text);
+  }
+  if (parts.isEmpty) return '';
+  final joined = parts.join(joiner);
+  if (joined.length <= maxChars) return joined;
+
+  // 超长时按「先塞整句、塞不下就截断最后一句」的方式收尾
+  final buffer = StringBuffer();
+  for (final part in parts) {
+    final next = buffer.isEmpty ? part : '$buffer$joiner$part';
+    if (next.length > maxChars) break;
+    buffer.write(buffer.isEmpty ? part : '$joiner$part');
+  }
+  if (buffer.isEmpty) return '${parts.first.substring(0, 1)}…';
+  final head = buffer.toString();
+  return head.length >= maxChars ? '${head.substring(0, maxChars)}…' : '$head…';
+}
 
 /// 把编辑框里的一行别名解析出来：支持中英文逗号、顿号、斜杠、空格分隔。
 List<String> splitAliases(String raw) => raw

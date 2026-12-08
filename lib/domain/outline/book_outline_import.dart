@@ -1,4 +1,5 @@
 import '../../core/utils/text_utils.dart';
+import '../../core/utils/import_merge.dart';
 import '../../data/db/app_database.dart';
 import 'book_outline_parser.dart';
 import 'outline_import.dart';
@@ -176,11 +177,11 @@ Future<BookOutlineImportPlan> planBookOutlineImport(
   final entityRows = <EntityImportRow>[];
   if (importEntities && result.entities.isNotEmpty) {
     final existing = await db.entitiesOf(projectId);
-    final byName = {for (final entity in existing) _norm(entity.name): entity};
+    final byName = {for (final entity in existing) normalizeImportName(entity.name): entity};
     for (final draft in result.entities) {
       entityRows.add(EntityImportRow(
         draft: draft,
-        existing: byName[_norm(draft.name)],
+        existing: byName[normalizeImportName(draft.name)],
       ));
     }
   }
@@ -193,12 +194,54 @@ Future<BookOutlineImportPlan> planBookOutlineImport(
   );
 }
 
+/// 「建过占位章」的卷 id 列表（逗号分隔），记在 settings 里。
+///
+/// 占位章是导入时一次性铺的骨架。作者后来把占位章删掉再重导总纲时，
+/// 不该又把整本书的空章灌回来，所以用这个标记做跨次幂等。
+const String kPlaceholderVolumesSetting = 'import.placeholderVolumes';
+
 /// 真正写库：总纲、卷、实体，最后（可选）章。
 ///
 /// 语义和章纲导入一致：默认「只补空」，[mode] 选 overwrite 时才覆盖已有内容。
 /// 章分两种：文档里写了「第 N 章」→ 走章纲导入；没写且用户打开了占位开关 →
 /// 按卷的预期章数区间中点建空章（默认关，见 [kPlaceholderChaptersSetting]）。
+///
+/// 整次导入包在一个事务里：书级总纲动辄几十卷、几十实体、几百章，
+/// 逐条 await 中途失败（磁盘满/库锁）不能留下写了一半的书。
 Future<BookOutlineImportOutcome> applyBookOutlineImport(
+  AppDatabase db, {
+  required int projectId,
+  required BookOutlineImportPlan plan,
+  OutlineFillMode mode = OutlineFillMode.skipExisting,
+  bool importEntities = true,
+  bool createPlaceholderChapters = false,
+}) {
+  return db.transaction(() async {
+    // 预览计划可能是在界面上算好、用户点确认后才执行的，这中间库可能变了。
+    // 事务里按当前库重算「哪些新建、哪些只补空」，避免拿旧快照重复建卷/实体。
+    final fresh = await planBookOutlineImport(
+      db,
+      projectId: projectId,
+      result: plan.result,
+      importEntities: importEntities,
+    );
+    return _applyBookOutlineImportInTx(
+      db,
+      projectId: projectId,
+      plan: BookOutlineImportPlan(
+        result: plan.result,
+        volumeRows: fresh.volumeRows,
+        entityRows: fresh.entityRows,
+        chapters: plan.chapters,
+      ),
+      mode: mode,
+      importEntities: importEntities,
+      createPlaceholderChapters: createPlaceholderChapters,
+    );
+  });
+}
+
+Future<BookOutlineImportOutcome> _applyBookOutlineImportInTx(
   AppDatabase db, {
   required int projectId,
   required BookOutlineImportPlan plan,
@@ -266,6 +309,7 @@ Future<BookOutlineImportOutcome> applyBookOutlineImport(
     if (existing == null) {
       final id = await db.createVolume(
         projectId: projectId,
+        index: draftVolume.index,
         title: draftVolume.title,
         goal: draftVolume.goal,
         summary: draftVolume.summary,
@@ -279,12 +323,12 @@ Future<BookOutlineImportOutcome> applyBookOutlineImport(
     }
 
     volumeIdByIndex[draftVolume.index] = existing.id;
-    final title = _pick(draftVolume.title, existing.title, overwrite);
-    final goal = _pick(draftVolume.goal, existing.goal, overwrite);
-    final summary = _pick(draftVolume.summary, existing.summary, overwrite);
-    final realmSpan = _pick(draftVolume.realmSpan, existing.realmSpan, overwrite);
-    final min = _pickInt(draftVolume.expectedChaptersMin, existing.expectedChaptersMin, overwrite);
-    final max = _pickInt(draftVolume.expectedChaptersMax, existing.expectedChaptersMax, overwrite);
+    final title = mergeImportText(draftVolume.title, existing.title, overwrite: overwrite);
+    final goal = mergeImportText(draftVolume.goal, existing.goal, overwrite: overwrite);
+    final summary = mergeImportText(draftVolume.summary, existing.summary, overwrite: overwrite);
+    final realmSpan = mergeImportText(draftVolume.realmSpan, existing.realmSpan, overwrite: overwrite);
+    final min = mergeImportInt(draftVolume.expectedChaptersMin, existing.expectedChaptersMin, overwrite: overwrite);
+    final max = mergeImportInt(draftVolume.expectedChaptersMax, existing.expectedChaptersMax, overwrite: overwrite);
     if (title != existing.title ||
         goal != existing.goal ||
         summary != existing.summary ||
@@ -323,7 +367,7 @@ Future<BookOutlineImportOutcome> applyBookOutlineImport(
 
       final aliases = parseStringList(existing.aliases).toSet()
         ..addAll(draftEntity.aliases);
-      final summary = _pick(draftEntity.summary, existing.summary, overwrite);
+      final summary = mergeImportText(draftEntity.summary, existing.summary, overwrite: overwrite);
       final importance = overwrite
           ? draftEntity.importance
           : (draftEntity.importance > existing.importance
@@ -371,16 +415,26 @@ Future<BookOutlineImportOutcome> applyBookOutlineImport(
     skipped += outcome.skipped;
     warnings.addAll(outcome.warnings);
   } else if (createPlaceholderChapters) {
-    // 幂等：已经有章的卷不再塞占位章（重导一次不会把书撑大一倍）。
+    // 幂等：①已经有章的卷不再塞；②上次导入建过占位章的卷记在 settings 里，
+    // 即使作者后来把占位章删了，重导也不会再灌一遍。
     final occupiedVolumes = {
       for (final chapter in await db.chaptersOf(projectId))
         if (chapter.volumeId != null) chapter.volumeId!,
     };
+    final seeded = (await db.getSetting(kPlaceholderVolumesSetting) ?? '')
+        .split(',')
+        .where((value) => value.isNotEmpty)
+        .map(int.tryParse)
+        .whereType<int>()
+        .toSet();
     for (final row in plan.volumeRows) {
       final count = row.draft.placeholderCount;
-      if (count <= 0) continue;
+      if (count <= 0 || count > 500) continue;
       final volumeId = volumeIdByIndex[row.draft.index];
-      if (volumeId != null && occupiedVolumes.contains(volumeId)) continue;
+      if (volumeId == null) continue;
+      if (occupiedVolumes.contains(volumeId) || seeded.contains(volumeId)) {
+        continue;
+      }
       for (var i = 0; i < count; i++) {
         await db.createChapter(
           projectId: projectId,
@@ -389,8 +443,10 @@ Future<BookOutlineImportOutcome> applyBookOutlineImport(
         );
         createdPlaceholders++;
       }
+      seeded.add(volumeId);
     }
     if (createdPlaceholders > 0) {
+      await db.setSetting(kPlaceholderVolumesSetting, seeded.join(','));
       warnings.add('已按卷的预期章数区间中点建占位章，可在章纲页逐章补标题与目标');
     }
   }
@@ -408,18 +464,3 @@ Future<BookOutlineImportOutcome> applyBookOutlineImport(
     warnings: warnings,
   );
 }
-
-String _pick(String incoming, String current, bool overwrite) {
-  if (incoming.trim().isEmpty) return current;
-  if (overwrite) return incoming;
-  return current.trim().isEmpty ? incoming : current;
-}
-
-int _pickInt(int incoming, int current, bool overwrite) {
-  if (incoming <= 0) return current;
-  if (overwrite) return incoming;
-  return current > 0 ? current : incoming;
-}
-
-String _norm(String name) =>
-    name.toLowerCase().replaceAll(RegExp(r'\s+'), '').trim();

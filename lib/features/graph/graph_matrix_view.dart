@@ -6,6 +6,7 @@ import '../../data/db/app_database.dart';
 import '../../domain/graph/graph_clusters.dart';
 import '../../domain/taxonomy.dart';
 import 'graph_style.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 /// 矩阵视图：行=列=同一批实体（按圈屿分组、出场降序），
 /// 格子 = 两者之间的最强关系，颜色随关系家族、深浅随强度。

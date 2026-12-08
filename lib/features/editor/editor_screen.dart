@@ -12,14 +12,15 @@ import '../../data/db/app_database.dart';
 import '../../domain/llm/llm_client.dart';
 import '../../domain/taxonomy.dart';
 import '../../domain/text/draft_journal.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 import '../../domain/text/entity_matcher.dart';
-import '../../domain/text/smart_typing.dart';
 import '../../providers.dart';
 import '../ai/review_panel.dart';
 import '../entities/entity_sheet.dart';
 import '../outline/outline_editor_sheet.dart';
 import 'editor_structure_panel.dart';
 import 'highlight_controller.dart';
+import 'smart_typing.dart';
 
 /// 自动历史版本的节流：同一章 10 分钟内只留一份自动快照。
 ///
@@ -55,7 +56,8 @@ class EditorScreen extends ConsumerStatefulWidget {
   ConsumerState<EditorScreen> createState() => _EditorScreenState();
 }
 
-class _EditorScreenState extends ConsumerState<EditorScreen> {
+class _EditorScreenState extends ConsumerState<EditorScreen>
+    with WidgetsBindingObserver {
   EntityHighlightController? _body;
   final _title = TextEditingController();
   final _focusNode = FocusNode();
@@ -74,6 +76,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _saving = false;
   bool _snapshotSaving = false;
   String? _peekEntityId;
+
+  /// 自动保存串行化：前一轮没写完时下一轮排队，避免 mentions/段落索引与正文错位。
+  Future<void> _saveChain = Future<void>.value();
+
+  /// 最近一次落库失败的原因。非空时顶栏亮红点，作者能点重试。
+  String? _saveError;
+
+  /// 底部字数（250ms 防抖更新，不在每击键的 build 里全量数）。
+  int _wordCount = 0;
+  Timer? _wordTimer;
 
   /// 本次打开这一章时的字数，用来在底部显示「本次 +N 字」。
   int? _sessionStartWords;
@@ -99,7 +111,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _boot();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 切后台/锁屏：没时间等 debounce，立刻把最后一笔写进日志并尝试落库。
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _flushNow();
+    }
   }
 
   Future<void> _boot() async {
@@ -113,6 +135,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     _chapter = chapter;
     _title.text = chapter.title;
     _sessionStartWords = countWords(chapter.body);
+    _wordCount = _sessionStartWords ?? 0;
     _sessionStartAt = DateTime.now();
     _body = EntityHighlightController(
       matcher: EntityMatcher(entities),
@@ -157,7 +180,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   /// 打字时把最新正文写进本地日志：最多 2 秒一笔，避免每个字符都碰磁盘。
   void _journalize() {
     final journal = _journal;
-    if (journal == null || _recoveredDraft != null) return;
+    if (journal == null) return;
     final now = DateTime.now();
     final last = _lastJournalWrite;
     if (last == null || now.difference(last) >= const Duration(seconds: 2)) {
@@ -176,7 +199,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   void _writeJournal(DraftJournal journal) {
     final chapter = _chapter;
     final controller = _body;
-    if (chapter == null || controller == null || _recoveredDraft != null) {
+    if (chapter == null || controller == null) {
       return;
     }
     _lastJournalWrite = DateTime.now();
@@ -187,11 +210,53 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     ));
   }
 
-  /// 用磁盘上的草稿覆盖当前正文，随后立刻落库。
-  void _restoreDraft() {
-    final draft = _recoveredDraft;
+  /// 切后台/关窗前：立刻把当前正文写进磁盘日志（同步性最好的兜底），并试一次落库。
+  void _flushNow() {
+    final chapter = _chapter;
     final controller = _body;
-    if (draft == null || controller == null) return;
+    final journal = _journal;
+    if (chapter == null || controller == null || journal == null) return;
+    if (controller.text == chapter.body) return;
+    _lastJournalWrite = DateTime.now();
+    unawaited(journal.write(
+      chapterId: chapter.id,
+      projectId: widget.projectId,
+      body: controller.text,
+    ));
+    unawaited(_persist());
+  }
+
+  /// 用磁盘上的草稿覆盖当前正文，随后立刻落库。
+  Future<void> _restoreDraft() async {
+    final draft = _recoveredDraft;
+    final chapter = _chapter;
+    final controller = _body;
+    if (draft == null || controller == null || chapter == null) return;
+    // 草稿比数据库里的正文还旧时，恢复等于用旧字盖掉新字：先问一句。
+    if (draft.savedAt.isBefore(chapter.updatedAt) &&
+        draft.body != controller.text) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('草稿比正文旧'),
+          content: const Text(
+            '这份草稿生成于上次落库之前。恢复会用草稿覆盖当前正文，'
+            '当前界面上还没保存的文字会丢。仍要恢复吗？',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('不恢复'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('仍然恢复'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
     final offset = controller.selection.isValid
         ? controller.selection.baseOffset
         : draft.body.length;
@@ -244,7 +309,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
               style: context.texts.labelMedium,
             ),
           ),
-          TextButton(onPressed: _restoreDraft, child: const Text('恢复')),
+          TextButton(
+            onPressed: () => unawaited(_restoreDraft()),
+            child: const Text('恢复'),
+          ),
           TextButton(
             onPressed: () => unawaited(_discardDraft()),
             child: const Text('丢弃'),
@@ -258,6 +326,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 800), _persist);
     _journalize();
+    // 字数统计别每击键都全量数一遍（长文会掉帧），250ms 防抖。
+    _wordTimer?.cancel();
+    _wordTimer = Timer(const Duration(milliseconds: 250), () {
+      final controller = _body;
+      if (!mounted || controller == null) return;
+      setState(() => _wordCount = countWords(controller.text));
+    });
     _scheduleTypewriterScroll();
     setState(() {});
   }
@@ -407,44 +482,75 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     );
   }
 
-  Future<void> _persist() async {
+  /// 自动保存入口：串行排队，前一轮失败不会卡住后一轮。
+  Future<void> _persist() {
+    final next = _saveChain.then((_) => _persistOnce());
+    _saveChain = next.catchError((_) {});
+    return next;
+  }
+
+  Future<void> _persistOnce() async {
     final chapter = _chapter;
     final controller = _body;
     if (chapter == null || controller == null) return;
-    setState(() => _saving = true);
+    final body = controller.text;
+    if (body == chapter.body) return;
 
     // 存这一瞬间的正文；保存过程中作者又打了字的话，等下一轮 debounce 存新的。
-    final body = controller.text;
     final db = ref.read(databaseProvider);
-    final entities = await db.entitiesOf(widget.projectId);
-    if (!mounted) return;
-    final spans = EntityMatcher(entities).scan(body);
-    await db.saveChapterBody(chapter.id, body);
-    await db.replaceMentions(chapter.id, spans);
-    await db.reindexParagraphs(
-      chapterId: chapter.id,
-      projectId: widget.projectId,
-      body: body,
-    );
-    await _recordAutoVersion(chapter, body);
-    _chapter = chapter.copyWith(
-      body: body,
-      wordCount: countWords(body),
-      updatedAt: DateTime.now(),
-    );
+    if (mounted) setState(() => _saving = true);
+    try {
+      final entities = await db.entitiesOf(widget.projectId);
+      final spans = EntityMatcher(entities).scan(body);
+      // 正文、提及、段落索引一个事务写完：失败时三者一起回滚，不会只存正文。
+      await db.saveChapterContent(
+        chapterId: chapter.id,
+        projectId: widget.projectId,
+        body: body,
+        mentions: spans,
+      );
+      await _recordAutoVersion(chapter, body);
+      _chapter = chapter.copyWith(
+        body: body,
+        wordCount: countWords(body),
+        updatedAt: DateTime.now(),
+      );
 
-    // 正文已经落库，磁盘上的临时草稿没用了。
-    // 注意：保存期间又改了字的话，草稿里可能比库里新，先别删。
-    final journal = _journal;
-    if (journal != null && controller.text == body) {
-      _journalTimer?.cancel();
-      _journalTimer = null;
-      _lastJournalWrite = null;
-      unawaited(journal.clear(chapter.id));
+      // 正文已经落库，磁盘上的临时草稿没用了。
+      // 注意：保存期间又改了字的话，草稿里可能比库里新，先别删。
+      final journal = _journal;
+      if (journal != null && controller.text == body) {
+        _journalTimer?.cancel();
+        _journalTimer = null;
+        _lastJournalWrite = null;
+        unawaited(journal.clear(chapter.id));
+      }
+      if (mounted) setState(() => _saveError = null);
+    } catch (error) {
+      // 磁盘满/库锁/迁移异常：正文只在内存里，必须先写日志兜底，再让作者看见。
+      final journal = _journal;
+      if (journal != null) {
+        unawaited(journal.write(
+          chapterId: chapter.id,
+          projectId: widget.projectId,
+          body: body,
+        ));
+      }
+      if (mounted) {
+        setState(() => _saveError = '$error');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('保存失败，正文已留在本地草稿：$error'),
+            action: SnackBarAction(
+              label: '重试',
+              onPressed: () => unawaited(_persist()),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-
-    if (!mounted) return;
-    setState(() => _saving = false);
   }
 
   /// 自动历史版本：同一章 10 分钟内只留一份，避免每次自动保存都堆一条。
@@ -501,15 +607,30 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
+    _wordTimer?.cancel();
     _journalTimer?.cancel();
-    // 退出前把没落盘的最后一次改动写掉
+    // 退出前把没落盘的最后一次改动写掉：正文+提及+段落一个事务。
+    // 异步来不及等，所以同时写磁盘日志兜底（下次打开会提示恢复）。
     final chapter = _chapter;
     final controller = _body;
+    final db = _db;
     if (chapter != null &&
         controller != null &&
         controller.text != chapter.body) {
-      _db?.saveChapterBody(chapter.id, controller.text);
+      if (db != null) {
+        unawaited(
+          db
+              .saveChapterContent(
+                chapterId: chapter.id,
+                projectId: widget.projectId,
+                body: controller.text,
+                mentions: controller.spans,
+              )
+              .catchError((Object _) {}),
+        );
+      }
       // 数据库这次写是异步的、来不及等，磁盘日志留一份兜底
       final journal = _journal;
       if (journal != null) {
@@ -566,6 +687,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           },
         ),
         actions: [
+          if (_saveError != null)
+            IconButton(
+              tooltip: '上次保存失败，点此重试',
+              onPressed: () => unawaited(_persist()),
+              icon: const Icon(Icons.error_outline,
+                  size: 20, color: Mo.gold),
+            ),
           if (_saving)
             Padding(
               padding: const EdgeInsets.only(right: 8),
@@ -712,10 +840,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       _MentionBar(
                         entities: mentionedEntities,
                         counts: _countsByEntity(controller.spans),
-                        wordCount: countWords(controller.text),
+                        wordCount: _wordCount,
                         sessionDelta: _sessionStartWords == null
                             ? 0
-                            : countWords(controller.text) - _sessionStartWords!,
+                            : _wordCount - _sessionStartWords!,
                         sessionStartedAt: _sessionStartAt,
                         onTap: (entity) => showEntityPeek(
                           context,
@@ -872,6 +1000,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             ],
           ),
         );
+        // 对话框已关闭，局部输入控制器不再使用，显式释放。
+        controller.dispose();
         if (result != null && result.isNotEmpty) {
           await db.updateChapterMeta(chapter.id, title: result);
           if (mounted) setState(() => _title.text = result);

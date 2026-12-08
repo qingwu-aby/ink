@@ -1,3 +1,4 @@
+import '../../core/utils/text_utils.dart';
 import '../../data/db/app_database.dart';
 
 /// 把「总纲 → 卷 → 章」这一棵树排成一份人能读的大纲草稿。
@@ -13,29 +14,10 @@ abstract final class BookDigest {
   static const String joiner = '；';
 
   /// 把若干章概要压成一段卷概要：按顺序拼、去重、超长截断。
-  static String joinSummaries(List<String> summaries, {int maxChars = volumeSummaryMaxChars}) {
-    final seen = <String>{};
-    final parts = <String>[];
-    for (final raw in summaries) {
-      final text = raw.trim();
-      if (text.isEmpty || !seen.add(text)) continue;
-      parts.add(text);
-    }
-    if (parts.isEmpty) return '';
-    final joined = parts.join(joiner);
-    if (joined.length <= maxChars) return joined;
-
-    // 超长时按「先塞整句、塞不下就截断最后一句」的方式收尾
-    final buffer = StringBuffer();
-    for (final part in parts) {
-      final next = buffer.isEmpty ? part : '$buffer$joiner$part';
-      if (next.length > maxChars) break;
-      buffer.write(buffer.isEmpty ? part : '$joiner$part');
-    }
-    if (buffer.isEmpty) return '${parts.first.substring(0, 1)}…';
-    final head = buffer.toString();
-    return head.length >= maxChars ? '${head.substring(0, maxChars)}…' : '$head…';
-  }
+  ///
+  /// 具体实现搬到 core/utils/text_utils.dart（数据层也要用，纯函数不该夹在 domain）。
+  static String joinSummaries(List<String> summaries, {int maxChars = volumeSummaryMaxChars}) =>
+      compactSummaries(summaries, maxChars: maxChars, joiner: joiner);
 
   /// 生成「全书总纲草稿」的 Markdown。
   ///

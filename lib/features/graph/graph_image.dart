@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/palette.dart';
 import '../../data/db/app_database.dart';
-import '../../features/graph/graph_painter.dart';
-import '../../features/graph/graph_style.dart';
-import 'graph_builder.dart';
-import 'graph_clusters.dart';
-import 'graph_insights.dart';
+import '../../domain/graph/graph_builder.dart';
+import '../../domain/graph/graph_clusters.dart';
+import '../../domain/graph/graph_insights.dart';
+import 'graph_painter.dart';
+import 'graph_style.dart';
 
 /// 把一张图谱渲染成 PNG。用独立的布局实例，不干扰屏幕上那张图的状态。
 Future<Uint8List> renderGraphPng({

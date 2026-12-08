@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'text_utils.dart';
 
 /// 容错 JSON 工具：LLM 返回的 JSON 经常带 markdown 围栏、尾逗号、单引号。
 abstract final class JsonX {
@@ -50,13 +51,7 @@ abstract final class JsonX {
           .where((e) => e.isNotEmpty)
           .toList();
     }
-    if (value is String && value.trim().isNotEmpty) {
-      return value
-          .split(RegExp(r'[,，、/]'))
-          .map((e) => e.trim())
-          .where((e) => e.isNotEmpty)
-          .toList();
-    }
+    if (value is String) return parseStringList(value);
     return const [];
   }
 }

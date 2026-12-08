@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/palette.dart';
 import '../../core/utils/text_utils.dart';
 import '../../domain/taxonomy.dart';
-import '../../domain/text/smart_typing.dart';
+import 'smart_typing.dart';
 import '../../providers.dart';
 
 /// 只读的「读者视角」排版预览：去掉编辑器和标记，只留读者会看到的样子。

@@ -8,6 +8,7 @@ import 'data/db/app_database.dart';
 import 'data/db/database_location.dart';
 import 'domain/backup/backup_service.dart';
 import 'domain/seed/demo_seed.dart';
+import 'domain/text/mention_backfill.dart';
 import 'providers.dart';
 
 Future<void> main() async {
@@ -40,6 +41,13 @@ Future<void> main() async {
     await db.backfillParagraphs();
   } catch (error) {
     debugPrint('段落索引补建失败：$error');
+  }
+
+  // 老库/同步导入后补建正文提及索引：图谱和检索要靠它才对得上
+  try {
+    await backfillMentions(db);
+  } catch (error) {
+    debugPrint('提及索引补建失败：$error');
   }
 
   // 回收站到期清理：超过 30 天没人管就真正删掉

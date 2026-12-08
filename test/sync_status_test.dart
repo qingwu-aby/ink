@@ -3,7 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kedao/data/db/app_database.dart';
-import 'package:kedao/domain/sync/sync_settings.dart';
+import 'package:kedao/data/settings/sync_settings.dart';
 import 'package:kedao/providers.dart';
 
 /// 订阅同步状态并记住最新值（Riverpod 3 默认 autoDispose，必须持续挂监听）。

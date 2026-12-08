@@ -158,8 +158,15 @@ abstract final class BookOutlineParser {
   static const _maxPremise = 2400;
   static const _maxNotes = 1600;
 
+  /// 一次性喂进来的文本上限（3MB）：再大就不像「大纲」了，
+  /// 里面全是正文的话解析也没意义。截断并警告，避免超长输入把界面拖死。
+  static const _maxInputChars = 3 * 1024 * 1024;
+
   static BookOutlineParseResult parse(String text) {
-    final lines = _normalize(text);
+    var source = text;
+    final truncated = source.length > _maxInputChars;
+    if (truncated) source = source.substring(0, _maxInputChars);
+    final lines = _normalize(source);
     if (lines.isEmpty) {
       return const BookOutlineParseResult(
         warnings: ['文档是空的，没东西可导入'],
@@ -167,7 +174,9 @@ abstract final class BookOutlineParser {
     }
 
     final blocks = _toBlocks(lines);
-    final warnings = <String>[];
+    final warnings = <String>[
+      if (truncated) '文档超过 3MB 上限，只解析了前 3MB',
+    ];
 
     // 总纲各字段的零件
     final premiseParts = <String>[];
@@ -605,6 +614,13 @@ abstract final class BookOutlineParser {
       if (range != null) {
         min = int.tryParse(range.group(1)!) ?? 0;
         max = int.tryParse(range.group(2)!) ?? 0;
+        // 作者把区间写反（「约50—30章」）时按小—大归一，
+        // 否则占位章数会算出负数、卷卡片会显示奇怪区间。
+        if (min > 0 && max > 0 && min > max) {
+          final swap = min;
+          min = max;
+          max = swap;
+        }
       }
       final parts = meta.split(RegExp(r'[|｜]'));
       if (parts.length > 1) {

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/entity_kind_visuals.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/taxonomy.dart';
 import '../../domain/text/entity_matcher.dart';
-import '../../domain/text/smart_typing.dart';
+import 'smart_typing.dart';
 
 /// 正文高亮控制器：把实体别名染成类型色，同时支持中文输入法组字区间。
 class EntityHighlightController extends TextEditingController {
@@ -91,16 +92,22 @@ class EntityHighlightController extends TextEditingController {
     final points = cuts.toList()..sort();
 
     final children = <TextSpan>[];
+    // 提及区间按起点有序且互不重叠：游标一路右推，每个分段不再全表扫描。
+    var spanCursor = 0;
     for (var i = 0; i < points.length - 1; i++) {
       final start = points[i];
       final end = points[i + 1];
       if (end <= start) continue;
 
+      while (spanCursor < mentionSpans.length &&
+          mentionSpans[spanCursor].end <= start) {
+        spanCursor++;
+      }
       Entity? entity;
-      for (final span in mentionSpans) {
+      if (spanCursor < mentionSpans.length) {
+        final span = mentionSpans[spanCursor];
         if (span.start <= start && span.end >= end) {
           entity = entityById[span.entityId];
-          break;
         }
       }
 

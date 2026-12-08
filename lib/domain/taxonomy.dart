@@ -1,33 +1,16 @@
-import 'package:flutter/material.dart';
-
-import '../core/theme/palette.dart';
-
-/// 实体类型。每种类型有固定色与图标，图谱与正文高亮共用同一套色。
+/// 实体类型。纯 Dart：颜色/图标等展示信息在 core/theme/entity_kind_visuals.dart。
 enum EntityKind {
-  character('character', '人物', Icons.face_outlined, Color(0xFFB03A2E), Color(0xFFDD7A69)),
-  location('location', '地点', Icons.place_outlined, Color(0xFF3F7A6E), Color(0xFF6FB3A4)),
-  item('item', '物品', Icons.diamond_outlined, Color(0xFFA8792B), Color(0xFFD9A84E)),
-  faction('faction', '势力', Icons.flag_outlined, Color(0xFF37596B), Color(0xFF6D93AC)),
-  event('event', '事件', Icons.bolt_outlined, Color(0xFF7A4E6E), Color(0xFFB08AA4)),
-  concept('concept', '设定', Icons.auto_awesome_outlined, Color(0xFF6B665C), Color(0xFFA39C90));
+  character('character', '人物'),
+  location('location', '地点'),
+  item('item', '物品'),
+  faction('faction', '势力'),
+  event('event', '事件'),
+  concept('concept', '设定');
 
-  const EntityKind(this.key, this.label, this.icon, this.light, this.dark);
+  const EntityKind(this.key, this.label);
 
   final String key;
   final String label;
-  final IconData icon;
-  final Color light;
-  final Color dark;
-
-  Color color(Brightness brightness) =>
-      brightness == Brightness.dark ? dark : light;
-
-  Color tint(Brightness brightness) {
-    final base = color(brightness);
-    return brightness == Brightness.dark
-        ? Color.alphaBlend(base.withValues(alpha: 0.22), Mo.nightRaised)
-        : Color.alphaBlend(base.withValues(alpha: 0.10), Mo.paperRaised);
-  }
 
   static EntityKind parse(String? raw) => values.firstWhere(
         (k) => k.key == raw,

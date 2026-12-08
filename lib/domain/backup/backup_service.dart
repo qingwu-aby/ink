@@ -163,22 +163,49 @@ class BackupService {
     required AppDatabase db,
     required String destPath,
   }) async {
+    // 先 VACUUM INTO 一份一致快照再打包：直接拷活库文件时，自动同步或
+    // 自动保存可能正写到一半，拷出来的可能是撕裂的快照（恢复后丢章节）。
+    // 旧 sqlite 没有 VACUUM INTO 时退回 checkpoint + 拷文件。
+    Uint8List dbBytes;
+    final snapshot = File('$destPath.snapshot-${timestampSuffix(DateTime.now())}');
+    var snapshotReady = false;
     try {
-      await db.customStatement('PRAGMA wal_checkpoint(FULL)');
+      await snapshot.parent.create(recursive: true);
+      if (await snapshot.exists()) await snapshot.delete();
+      await db.customStatement('VACUUM INTO ?', [snapshot.path]);
+      dbBytes = await snapshot.readAsBytes();
+      snapshotReady = true;
     } catch (_) {
-      // 非 WAL 模式或连接不支持时无妨，文件本身仍是完整的
+      try {
+        await db.customStatement('PRAGMA wal_checkpoint(FULL)');
+      } catch (_) {
+        // 非 WAL 模式或连接不支持时无妨，文件本身仍是完整的
+      }
+      final dbPath = await databaseFilePath(db);
+      if (dbPath == null || dbPath.isEmpty) {
+        throw const BackupException('找不到数据库文件位置，无法备份');
+      }
+      final dbFile = File(dbPath);
+      if (!await dbFile.exists()) {
+        throw BackupException('数据库文件不存在：$dbPath');
+      }
+      dbBytes = await dbFile.readAsBytes();
+    } finally {
+      if (snapshotReady) {
+        try {
+          await snapshot.delete();
+        } catch (_) {
+          // 临时快照删不掉不影响导出结果
+        }
+      } else if (await snapshot.exists()) {
+        try {
+          await snapshot.delete();
+        } catch (_) {
+          // 同上
+        }
+      }
     }
 
-    final dbPath = await databaseFilePath(db);
-    if (dbPath == null || dbPath.isEmpty) {
-      throw const BackupException('找不到数据库文件位置，无法备份');
-    }
-    final dbFile = File(dbPath);
-    if (!await dbFile.exists()) {
-      throw BackupException('数据库文件不存在：$dbPath');
-    }
-
-    final dbBytes = await dbFile.readAsBytes();
     final manifest = buildManifest(
       now: DateTime.now(),
       appVersion: appVersion,
@@ -197,7 +224,15 @@ class BackupService {
     final zipped = ZipEncoder().encodeBytes(archive);
     final target = File(destPath);
     await target.parent.create(recursive: true);
-    await target.writeAsBytes(zipped, flush: true);
+    // 先写临时文件再改名：中途失败时旧备份仍然完好，不会出现半个 zip。
+    final staged = File('${target.path}.part');
+    await staged.writeAsBytes(zipped, flush: true);
+    try {
+      await staged.rename(target.path);
+    } on FileSystemException {
+      await target.writeAsBytes(zipped, flush: true);
+      if (await staged.exists()) await staged.delete();
+    }
     return target;
   }
 
@@ -236,7 +271,15 @@ class BackupService {
           .copy('${targetDbPath.path}.bak-${timestampSuffix(DateTime.now())}');
     }
     await targetDbPath.parent.create(recursive: true);
-    await targetDbPath.writeAsBytes(sqliteBytes, flush: true);
+    // 先落临时文件再改名：写一半崩溃时现有库保持原样，不会变成半截 sqlite。
+    final staged = File('${targetDbPath.path}.import-${timestampSuffix(DateTime.now())}.tmp');
+    await staged.writeAsBytes(sqliteBytes, flush: true);
+    try {
+      await staged.rename(targetDbPath.path);
+    } on FileSystemException {
+      await targetDbPath.writeAsBytes(sqliteBytes, flush: true);
+      if (await staged.exists()) await staged.delete();
+    }
 
     // 旧的 WAL/SHM 属于被替换掉的那个库，不清掉会污染新库
     for (final suffix in const <String>['-wal', '-shm']) {

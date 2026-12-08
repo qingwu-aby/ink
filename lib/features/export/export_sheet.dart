@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/palette.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/export/export_service.dart';
-import '../../domain/graph/graph_image.dart';
+import '../../features/graph/graph_image.dart';
 import '../../providers.dart';
 
 Future<void> showExportSheet(BuildContext context, {required int projectId}) {

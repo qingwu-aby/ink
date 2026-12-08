@@ -7,6 +7,7 @@ import '../../data/db/app_database.dart';
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 import '../outline/outline_editor_sheet.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 /// 编辑器右侧（小屏时从底部弹出）的结构面板。
 ///

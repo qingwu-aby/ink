@@ -11,6 +11,7 @@ import '../../providers.dart';
 import '../../domain/suggest/suggestion_engine.dart';
 import '../suggest/suggestions_screen.dart';
 import 'project_shell.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 class OverviewScreen extends ConsumerWidget {
   const OverviewScreen({super.key, required this.projectId});

@@ -1,9 +1,11 @@
+import 'dart:convert';
+
 import '../../core/utils/ids.dart';
 import '../../data/db/app_database.dart';
+import '../../data/settings/sync_settings.dart';
 import 'github_client.dart';
 import 'library_codec.dart';
 import 'library_io.dart';
-import 'sync_settings.dart';
 
 /// 编排一次同步：读远端 → 检测冲突 → 并入本地 → 再推回去。
 ///
@@ -180,7 +182,19 @@ List<SyncConflict> _detectConflicts(
   for (final project in local.projects) {
     final other = remoteById[project.syncId];
     if (other == null) continue;
-    if (project.updatedAt.isAtSameMomentAs(other.updatedAt)) continue;
+    if (project.updatedAt.isAtSameMomentAs(other.updatedAt)) {
+      // 时间戳精度只到秒：同一秒内的两次改动无法靠时间判先后。
+      // 内容确实不同就仍然报冲突，交给作者选，避免静默覆盖。
+      if (!_sameProjectContent(project, other)) {
+        conflicts.add(SyncConflict(
+          syncId: project.syncId,
+          title: project.title,
+          localUpdatedAt: project.updatedAt,
+          remoteUpdatedAt: other.updatedAt,
+        ));
+      }
+      continue;
+    }
 
     final mark = marks[project.syncId];
     // 没有水位（首次同步/老版本升级上来）就退回 LWW，不制造惊喜
@@ -199,6 +213,10 @@ List<SyncConflict> _detectConflicts(
   }
   return conflicts;
 }
+
+/// 两边内容是否一致（时间戳精度不足时用它判断是否真冲突）。
+bool _sameProjectContent(ProjectBundle a, ProjectBundle b) =>
+    jsonEncode(a.toJson()) == jsonEncode(b.toJson());
 
 /// 按作者的选择把冲突摊平，让后面的常规合并能自然地走完。
 Future<void> _applyResolutions(

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../core/utils/ids.dart';
-import '../../domain/outline/book_digest.dart';
+import '../../core/utils/text_utils.dart';
 import '../../domain/outline/chapter_digest.dart';
 import '../../domain/search/paragraph_splitter.dart';
 import 'package:drift_flutter/drift_flutter.dart';
@@ -291,6 +291,11 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => 10;
 
+  /// 段落索引/FTS 回填的完成标记。老库每次启动都全量扫一遍会让首屏明显变慢，
+  /// 打上标记后只在第一次（或同步整库还原清标记后）跑。
+  static const String _ftsBackfillKey = 'fts_backfilled_v1';
+  static const String _paragraphBackfillKey = 'paragraphs_backfilled_v1';
+
   /// FTS5 是否可用。极少数裁剪过的 sqlite 构建没有 FTS5，此时检索退回 LIKE。
   bool _ftsAvailable = false;
 
@@ -384,9 +389,21 @@ class AppDatabase extends _$AppDatabase {
             readsFrom: {},
           ).get();
           _ftsAvailable = rows.isNotEmpty;
-          // 老库可能在建表后从没建过索引（v5 之前的库），补齐一次
+          // 老库可能在建表后从没建过索引（v5 之前的库），补齐一次。
+          // 打标记：大库每次启动都 NOT IN 全扫一遍会让首屏变慢。
           if (_ftsAvailable && details.wasCreated == false) {
-            await _backfillParagraphFts();
+            final marker = await customSelect(
+              'SELECT value FROM settings WHERE key = ?',
+              variables: [Variable.withString(_ftsBackfillKey)],
+              readsFrom: {settings},
+            ).getSingleOrNull();
+            if (marker == null && await _backfillParagraphFts()) {
+              await customStatement(
+                'INSERT INTO settings(key, value) VALUES(?, ?) '
+                'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+                [_ftsBackfillKey, '1'],
+              );
+            }
           }
         },
       );
@@ -429,16 +446,18 @@ class AppDatabase extends _$AppDatabase {
     await _backfillParagraphFts();
   }
 
-  Future<void> _backfillParagraphFts() async {
-    if (!_ftsAvailable) return;
+  Future<bool> _backfillParagraphFts() async {
+    if (!_ftsAvailable) return false;
     try {
       await customStatement(
         'INSERT INTO paragraph_fts(rowid, content) '
         'SELECT p.id, p.content FROM paragraphs p '
         'WHERE p.id NOT IN (SELECT rowid FROM paragraph_fts)',
       );
+      return true;
     } catch (_) {
       // 索引坏掉不应该挡住打开数据库，重建交给 reindexParagraphs
+      return false;
     }
   }
 
@@ -550,19 +569,23 @@ class AppDatabase extends _$AppDatabase {
   /// 彻底删除：从库里抹掉，并留下墓碑，避免别的设备把它推回来。
   Future<void> purgeProject(int id, {String deviceId = ''}) async {
     final project = await getProject(id);
-    await deleteFtsForProject(id);
-    await (delete(projects)..where((t) => t.id.equals(id))).go();
     final syncId = project?.syncId;
-    if (syncId != null && syncId.isNotEmpty) {
-      await into(projectTombstones).insertOnConflictUpdate(
-        ProjectTombstonesCompanion.insert(
-          syncId: syncId,
-          title: Value(project?.title ?? ''),
-          deviceId: Value(deviceId),
-          deletedAt: DateTime.now(),
-        ),
-      );
-    }
+    // 删行与写墓碑必须同一事务：否则崩在中间时对端下次同步会把项目重新推回来，
+    // 用户看到的是「刚彻底删掉的书又回来了」。
+    await transaction(() async {
+      await deleteFtsForProject(id);
+      await (delete(projects)..where((t) => t.id.equals(id))).go();
+      if (syncId != null && syncId.isNotEmpty) {
+        await into(projectTombstones).insertOnConflictUpdate(
+          ProjectTombstonesCompanion.insert(
+            syncId: syncId,
+            title: Value(project?.title ?? ''),
+            deviceId: Value(deviceId),
+            deletedAt: DateTime.now(),
+          ),
+        );
+      }
+    });
   }
 
   /// 回收站到期清理：超过 [days] 天的自动彻底删除（并留墓碑）。
@@ -578,8 +601,10 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// 同步内部用：只删行，不再写墓碑（墓碑已经在同步文件里了）。
-  Future<void> deleteProjectRow(int id) =>
-      (delete(projects)..where((t) => t.id.equals(id))).go();
+  Future<void> deleteProjectRow(int id) async {
+    await deleteFtsForProject(id);
+    await (delete(projects)..where((t) => t.id.equals(id))).go();
+  }
 
   Future<void> removeTombstone(String syncId) =>
       (delete(projectTombstones)..where((t) => t.syncId.equals(syncId))).go();
@@ -696,11 +721,11 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> saveChapterBody(int id, String body) async {
-    final next = _count(body);
     await transaction(() async {
       final row =
           await (select(chapters)..where((t) => t.id.equals(id))).getSingleOrNull();
-      final previous = row?.wordCount ?? 0;
+      if (row == null) return;
+      final next = _count(body);
       await (update(chapters)..where((t) => t.id.equals(id))).write(
         ChaptersCompanion(
           body: Value(body),
@@ -709,9 +734,52 @@ class AppDatabase extends _$AppDatabase {
         ),
       );
       // 码字统计按「净增」记：删字也会扣，热力图才反映真实进度
-      if (row != null && next != previous) {
-        await bumpDailyWords(row.projectId, next - previous);
+      if (next != row.wordCount) {
+        await bumpDailyWords(row.projectId, next - row.wordCount);
       }
+      // 只改正文也要抬项目时间戳：同步端靠 updatedAt 判断「本地动过」，
+      // 不抬的话另一台设备的修改会静默覆盖这里，而且不会有冲突提示。
+      await touchProject(row.projectId);
+    });
+  }
+
+  /// 保存正文，并把「正文 ↔ 提及 ↔ 段落索引」包进同一个事务。
+  ///
+  /// [mentions] 传 null 表示保留现有提及（例如退出时只补落盘最后一笔）；
+  /// [reindex] 为 false 时跳过段落索引重建（调用方已有批量索引时）。
+  Future<void> saveChapterContent({
+    required int chapterId,
+    required int projectId,
+    required String body,
+    List<MentionSpan>? mentions,
+    bool reindex = true,
+  }) async {
+    await transaction(() async {
+      final row = await (select(chapters)..where((t) => t.id.equals(chapterId)))
+          .getSingleOrNull();
+      if (row == null) return;
+      final next = _count(body);
+      await (update(chapters)..where((t) => t.id.equals(chapterId))).write(
+        ChaptersCompanion(
+          body: Value(body),
+          wordCount: Value(next),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+      if (next != row.wordCount) {
+        await bumpDailyWords(projectId, next - row.wordCount);
+      }
+      if (mentions != null) {
+        await replaceMentions(chapterId, mentions);
+      }
+      if (reindex) {
+        await reindexParagraphs(
+          chapterId: chapterId,
+          projectId: projectId,
+          body: body,
+        );
+      }
+      await touchProject(projectId);
     });
   }
 
@@ -720,8 +788,12 @@ class AppDatabase extends _$AppDatabase {
     String? title,
     String? status,
     String? note,
-  }) =>
-      (update(chapters)..where((t) => t.id.equals(id))).write(
+  }) async {
+    await transaction(() async {
+      final row =
+          await (select(chapters)..where((t) => t.id.equals(id))).getSingleOrNull();
+      if (row == null) return;
+      await (update(chapters)..where((t) => t.id.equals(id))).write(
         ChaptersCompanion(
           title: title == null ? const Value.absent() : Value(title),
           status: status == null ? const Value.absent() : Value(status),
@@ -729,10 +801,30 @@ class AppDatabase extends _$AppDatabase {
           updatedAt: Value(DateTime.now()),
         ),
       );
+      await touchProject(row.projectId);
+    });
+  }
 
   Future<void> deleteChapter(int id) async {
-    await deleteFtsForChapter(id);
-    await (delete(chapters)..where((t) => t.id.equals(id))).go();
+    await transaction(() async {
+      final row =
+          await (select(chapters)..where((t) => t.id.equals(id))).getSingleOrNull();
+      await deleteFtsForChapter(id);
+      // 这些子表没有开启级联外键（或兜底级联被关掉），显式清一遍，
+      // 免得删章后留下孤儿行：图谱次数、审校红点、历史版本会一直指向不存在的章。
+      await (delete(mentions)..where((t) => t.chapterId.equals(id))).go();
+      await (delete(paragraphs)..where((t) => t.chapterId.equals(id))).go();
+      await (delete(chapterVersions)..where((t) => t.chapterId.equals(id))).go();
+      await (delete(reviewIssues)..where((t) => t.chapterId.equals(id))).go();
+      await (delete(scenes)..where((t) => t.chapterId.equals(id))).go();
+      await (delete(chapterOutlines)..where((t) => t.chapterId.equals(id))).go();
+      await (delete(plotlineBeats)..where((t) => t.chapterId.equals(id))).go();
+      // 事件保留，但解除与已删章节的绑定，避免 chapterId 悬挂。
+      await (update(events)..where((t) => t.chapterId.equals(id)))
+          .write(const EventsCompanion(chapterId: Value<int?>(null)));
+      await (delete(chapters)..where((t) => t.id.equals(id))).go();
+      if (row != null) await touchProject(row.projectId);
+    });
   }
 
   Future<List<Chapter>> chaptersOf(int projectId) => (select(chapters)
@@ -740,12 +832,8 @@ class AppDatabase extends _$AppDatabase {
         ..orderBy([(t) => OrderingTerm(expression: t.index)]))
       .get();
 
-  static int _count(String text) {
-    if (text.isEmpty) return 0;
-    final cjk = RegExp(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]').allMatches(text).length;
-    final latin = RegExp(r"[A-Za-z0-9][A-Za-z0-9'\-]*").allMatches(text).length;
-    return cjk + latin;
-  }
+  /// 字数口径全库唯一实现：core/utils/text_utils.dart。
+  static int _count(String text) => countWords(text);
 
   // ───────────────────────────── 实体 ─────────────────────────────
 
@@ -781,7 +869,7 @@ class AppDatabase extends _$AppDatabase {
           projectId: projectId,
           name: name,
           kind: Value(kind),
-          aliases: Value(_jsonList(aliases)),
+          aliases: Value(encodeStringList(aliases)),
           summary: Value(summary),
           importance: Value(importance),
           status: Value(status),
@@ -798,9 +886,11 @@ class AppDatabase extends _$AppDatabase {
       (delete(entities)..where((t) => t.id.equals(id))).go();
 
   Future<List<Entity>> searchEntities(int projectId, String query) async {
-    final like = '%${query.replaceAll('%', '')}%';
+    final like = '%${_escapeLike(query.trim())}%';
     final rows = await customSelect(
-      'SELECT * FROM entities WHERE project_id = ?1 AND (name LIKE ?2 OR aliases LIKE ?2 OR summary LIKE ?2) LIMIT 40',
+      "SELECT * FROM entities WHERE project_id = ?1 "
+      "AND (name LIKE ?2 ESCAPE '\\' OR aliases LIKE ?2 ESCAPE '\\' "
+      "OR summary LIKE ?2 ESCAPE '\\') LIMIT 40",
       variables: [Variable.withInt(projectId), Variable.withString(like)],
       readsFrom: {entities},
     ).get();
@@ -946,29 +1036,65 @@ class AppDatabase extends _$AppDatabase {
                 )),
           ));
       if (!_ftsAvailable) return;
-      await customStatement(
-        'INSERT INTO paragraph_fts(rowid, content) '
-        'SELECT id, content FROM paragraphs WHERE chapter_id = ?',
-        [chapterId],
-      );
+      try {
+        await customStatement(
+          'INSERT INTO paragraph_fts(rowid, content) '
+          'SELECT id, content FROM paragraphs WHERE chapter_id = ?',
+          [chapterId],
+        );
+      } catch (_) {
+        // FTS 索引是派生数据：写不进去也不能让正文保存失败，下次全量重建会补上。
+      }
     });
   }
 
-  /// 老库或同步导入的章节补建索引。
+  /// 老库或同步导入的章节补建段落索引。
+  ///
+  /// 按章节 id 水位线增量扫描：处理完把水位推到已处理的最大章 id，
+  /// 避免每次启动都把整本书扫一遍。
   Future<int> backfillParagraphs() async {
+    final mark = int.tryParse(await getSetting(_paragraphBackfillKey) ?? '') ?? 0;
     final rows = await customSelect(
-      'SELECT id, project_id, body FROM chapters '
-      'WHERE id NOT IN (SELECT DISTINCT chapter_id FROM paragraphs)',
+      'SELECT c.id, c.project_id, c.body FROM chapters c '
+      'WHERE c.id > ? AND NOT EXISTS '
+      '(SELECT 1 FROM paragraphs p WHERE p.chapter_id = c.id) '
+      'ORDER BY c.id',
+      variables: [Variable.withInt(mark)],
       readsFrom: {chapters, paragraphs},
     ).get();
+    var lastId = mark;
     for (final row in rows) {
+      final id = row.read<int>('id');
       await reindexParagraphs(
-        chapterId: row.read<int>('id'),
+        chapterId: id,
         projectId: row.read<int>('project_id'),
         body: row.read<String>('body'),
       );
+      lastId = id;
     }
+    if (lastId > mark) await setSetting(_paragraphBackfillKey, '$lastId');
     return rows.length;
+  }
+
+  /// 老库补建正文提及索引（一次性，之后随保存增量维护）。
+  ///
+  /// 具体实现在 domain/text/mention_backfill.dart：数据层不反向依赖实体匹配器。
+  Future<List<Chapter>> chaptersWithoutMentions({int limit = 500}) async {
+    final rows = await customSelect(
+      'SELECT * FROM chapters c WHERE NOT EXISTS '
+      '(SELECT 1 FROM mentions m WHERE m.chapter_id = c.id) '
+      'ORDER BY c."index" LIMIT ?',
+      variables: [Variable.withInt(limit)],
+      readsFrom: {chapters, mentions},
+    ).get();
+    return Future.wait(rows.map(chapters.mapFromRow));
+  }
+
+  /// 同步整库还原后调用：段落/FTS 由导入方重建，水位线清掉，让下次启动从头补扫
+  /// （否则被覆盖的旧章 id 低于水位会被漏掉）。
+  Future<void> resetIndexBackfillMarkers() async {
+    await removeSetting(_paragraphBackfillKey);
+    await removeSetting(_ftsBackfillKey);
   }
 
   /// 正文检索。[entityId] 非空时只在该实体出现过的段落里找。
@@ -1429,7 +1555,8 @@ class AppDatabase extends _$AppDatabase {
         ..where((t) => t.projectId.equals(projectId)))
       .getSingleOrNull();
 
-  /// 写总纲。参数传 null = 这一项不动。
+  /// 写总纲。参数传 null = 这一项不动。[touchProjectAfter] 供同步还原使用：
+  /// 还原时 updatedAt 必须保持文件里的值，否则本地会被误判成「改过」。
   Future<void> saveBookPlan({
     required int projectId,
     String? logline,
@@ -1440,6 +1567,7 @@ class AppDatabase extends _$AppDatabase {
     String? tone,
     String? notes,
     String source = 'manual',
+    bool touchProjectAfter = true,
   }) async {
     final existing = await bookPlanOf(projectId);
     final values = BookPlansCompanion(
@@ -1460,7 +1588,7 @@ class AppDatabase extends _$AppDatabase {
       await (update(bookPlans)..where((t) => t.id.equals(existing.id)))
           .write(values);
     }
-    await touchProject(projectId);
+    if (touchProjectAfter) await touchProject(projectId);
   }
 
   Stream<List<Volume>> watchVolumes(int projectId) => (select(volumes)
@@ -1476,7 +1604,10 @@ class AppDatabase extends _$AppDatabase {
   Future<Volume?> volumeOf(int id) =>
       (select(volumes)..where((t) => t.id.equals(id))).getSingleOrNull();
 
-  /// 新建一卷，卷序接在最后一卷后面。
+  /// 新建一卷，卷序默认接在最后一卷后面。
+  ///
+  /// [index] 只在导入时用：总纲里的卷序是固定的，按文档卷序落位，
+  /// 不能因为中途删过卷就错位。
   Future<int> createVolume({
     required int projectId,
     String title = '',
@@ -1486,17 +1617,23 @@ class AppDatabase extends _$AppDatabase {
     int expectedChaptersMin = 0,
     int expectedChaptersMax = 0,
     String realmSpan = '',
+    int? index,
   }) async {
-    final row = await customSelect(
-      'SELECT COALESCE(MAX("index"), 0) AS idx FROM volumes WHERE project_id = ?',
-      variables: [Variable.withInt(projectId)],
-      readsFrom: {volumes},
-    ).getSingle();
-    final index = (row.read<int?>('idx') ?? 0) + 1;
+    final int volumeIndex;
+    if (index != null) {
+      volumeIndex = index;
+    } else {
+      final row = await customSelect(
+        'SELECT COALESCE(MAX("index"), 0) AS idx FROM volumes WHERE project_id = ?',
+        variables: [Variable.withInt(projectId)],
+        readsFrom: {volumes},
+      ).getSingle();
+      volumeIndex = (row.read<int?>('idx') ?? 0) + 1;
+    }
     final id = await into(volumes).insert(
       VolumesCompanion.insert(
         projectId: projectId,
-        index: index,
+        index: volumeIndex,
         title: Value(title),
         goal: Value(goal),
         summary: Value(summary),
@@ -1521,6 +1658,14 @@ class AppDatabase extends _$AppDatabase {
   /// 表上有 `(project_id, index)` 唯一约束，所以直接原地换号会撞键
   /// （把第 3 卷改成 1 时，第 1 卷还没让位）。先整批挪到负数占位，再落回正序。
   Future<void> reorderVolumes(int projectId, List<int> orderedIds) async {
+    // 先校验传入的 id 恰好是本书全部卷：少一个、多一个或带外键，
+    // 都会在唯一的 (project_id, index) 约束上炸掉整个事务。
+    final known = {for (final volume in await volumesOf(projectId)) volume.id};
+    if (orderedIds.length != known.length ||
+        !orderedIds.every(known.contains) ||
+        orderedIds.toSet().length != orderedIds.length) {
+      throw ArgumentError('卷排序必须且只能包含本书的全部卷（各一次）');
+    }
     await transaction(() async {
       for (final (i, id) in orderedIds.indexed) {
         await (update(volumes)..where((t) => t.id.equals(id))).write(
@@ -1629,7 +1774,7 @@ class AppDatabase extends _$AppDatabase {
             card.summary.trim(),
       ];
       if (summaries.isEmpty) continue;
-      final text = BookDigest.joinSummaries(summaries);
+      final text = compactSummaries(summaries);
       if (text.isEmpty || text == volume.summary.trim()) continue;
       await updateVolume(volume.copyWith(summary: text));
       written++;
@@ -1738,7 +1883,7 @@ class AppDatabase extends _$AppDatabase {
   /// 每章未处理的审校条数，正文列表上打红点用。
   Future<Map<int, int>> openReviewIssueCounts(int projectId) async {
     final rows = await customSelect(
-      'SELECT chapter_id AS cid, COUNT(*) AS c FROM ai_issues '
+      'SELECT chapter_id AS cid, COUNT(*) AS c FROM review_issues '
       'WHERE project_id = ? AND status = ? GROUP BY chapter_id',
       variables: [
         Variable.withInt(projectId),
@@ -2045,10 +2190,18 @@ class AppDatabase extends _$AppDatabase {
     String whenText = '',
     String kind = 'plot',
   }) async {
+    // 注意不能用 `chapter_id IS ?` + `?? -1`：IS 遇到非 NULL 时是「同值比较」，
+    // 会把「找 null 章事件」变成「找 chapter_id = -1」，MAX 永远算错。
     final row = await customSelect(
-      'SELECT COALESCE(MAX("order"), -1) AS m FROM events '
-      'WHERE project_id = ? AND chapter_id IS ?',
-      variables: [Variable.withInt(projectId), Variable.withInt(chapterId ?? -1)],
+      chapterId == null
+          ? 'SELECT COALESCE(MAX("order"), -1) AS m FROM events '
+              'WHERE project_id = ? AND chapter_id IS NULL'
+          : 'SELECT COALESCE(MAX("order"), -1) AS m FROM events '
+              'WHERE project_id = ? AND chapter_id = ?',
+      variables: [
+        Variable.withInt(projectId),
+        if (chapterId != null) Variable.withInt(chapterId),
+      ],
       readsFrom: {events},
     ).getSingle();
     return into(events).insert(
@@ -2089,8 +2242,4 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> removeSetting(String key) =>
       (delete(settings)..where((t) => t.key.equals(key))).go();
-
-  static String _jsonList(List<String> values) => jsonEncode(
-        values.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet().toList(),
-      );
 }

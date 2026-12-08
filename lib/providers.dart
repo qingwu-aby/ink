@@ -8,10 +8,10 @@ import '../data/db/app_database.dart';
 import '../domain/backup/backup_service.dart';
 import '../domain/lint/lint_engine.dart';
 import '../domain/style/style_checker.dart';
-import '../domain/llm/ai_settings_store.dart';
+import '../data/settings/ai_settings_store.dart';
 import '../domain/llm/llm_client.dart';
 import '../domain/suggest/suggestion_engine.dart';
-import '../domain/sync/sync_settings.dart';
+import '../data/settings/sync_settings.dart';
 import '../domain/text/draft_journal.dart';
 import '../domain/text/entity_matcher.dart';
 
@@ -367,7 +367,9 @@ class ThemeModeNotifier extends AsyncNotifier<ThemeMode> {
           ThemeMode.dark => 'dark',
           ThemeMode.system => 'system',
         });
-    state = AsyncData(mode);
+    // provider 可能在 await 期间被释放（页面已销毁），此时写 state 会抛
+    // StateError；只在仍挂载时更新。
+    if (ref.mounted) state = AsyncData(mode);
   }
 }
 

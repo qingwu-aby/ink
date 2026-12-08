@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../data/db/app_database.dart';
-import 'llm_client.dart';
+import '../../domain/llm/llm_client.dart';
 
 /// AI 配置的持久化：普通字段进 SQLite，API Key 优先进系统钥匙串。
 class AiSettingsStore {

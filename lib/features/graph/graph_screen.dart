@@ -22,6 +22,7 @@ import 'graph_matrix_view.dart';
 import 'graph_painter.dart';
 import 'graph_style.dart';
 import 'graph_timeline_view.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 enum _GraphView { network, matrix, timeline }
 

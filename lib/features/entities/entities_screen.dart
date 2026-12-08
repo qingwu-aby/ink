@@ -7,6 +7,7 @@ import '../../core/widgets/common.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 class EntitiesScreen extends ConsumerStatefulWidget {
   const EntitiesScreen({super.key, required this.projectId});

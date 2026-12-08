@@ -398,6 +398,10 @@ Future<int> importProjectCopy(
       events: bundle.events,
       plotlines: bundle.plotlines,
       dailyWords: bundle.dailyWords,
+      // 卷结构与总纲必须一起带过来：漏了这两个，副本会变成「章都在、
+      // 但卷没了、总纲空白」的半本书，而用户以为副本是完整的。
+      volumes: bundle.volumes,
+      bookPlan: bundle.bookPlan,
     ),
   );
 }
@@ -424,6 +428,9 @@ Future<int> _insertProject(AppDatabase db, ProjectBundle bundle) async {
 
 Future<void> _overwriteProject(AppDatabase db, int projectId, ProjectBundle bundle) async {
   await db.transaction(() async {
+    // 远端快照只带最近 kSyncVersionsPerChapter 条历史版本；先把本地多出来的
+    // 按章节序号留住，覆盖完成后再并回去，避免「用远端覆盖」丢掉几十条历史。
+    final preserved = await _localVersionsByChapterIndex(db, projectId);
     await (db.update(db.projects)..where((t) => t.id.equals(projectId))).write(
       ProjectsCompanion(
         title: Value(bundle.title),
@@ -435,6 +442,9 @@ Future<void> _overwriteProject(AppDatabase db, int projectId, ProjectBundle bund
         deletedAt: Value(bundle.deletedAt),
       ),
     );
+    // FTS 是外部内容表，不会跟着 chapters 的级联删除走，必须先清；
+    // 否则覆盖后索引里还留着旧章节的段落 id，检索会命中已删内容。
+    await db.deleteFtsForProject(projectId);
     // 先清空子表再重建，避免 id 对不上导致的错位。
     // scenes / beats / versions / reviewIssues 都挂在 chapters 上并有级联删除，
     // 所以删章就够了；这里显式删一遍让意图更清楚，也防外键级联被关掉。
@@ -443,9 +453,88 @@ Future<void> _overwriteProject(AppDatabase db, int projectId, ProjectBundle bund
     await (db.delete(db.foreshadows)..where((t) => t.projectId.equals(projectId))).go();
     await (db.delete(db.plotlines)..where((t) => t.projectId.equals(projectId))).go();
     await (db.delete(db.events)..where((t) => t.projectId.equals(projectId))).go();
-    await (db.delete(db.dailyWords)..where((t) => t.projectId.equals(projectId))).go();
+    // 码字日历不删：下面的 setDailyWord 按「两边取大」合并，删掉会把本地
+    // 独有的天数抹掉（远端快照只带最近 400 天）。
     await _writeChildren(db, projectId, bundle);
+    await _restorePreservedVersions(db, projectId, preserved);
+    // 时间戳必须保持远端快照里的值：saveBookPlan 会顺带抬 updatedAt，
+    // 不还原的话下一次同步会把这次「拉取」误判成本地改动，引发假冲突。
+    await (db.update(db.projects)..where((t) => t.id.equals(projectId))).write(
+      ProjectsCompanion(updatedAt: Value(bundle.updatedAt)),
+    );
   });
+}
+
+typedef _PreservedVersion = ({String body, int wordCount, String source, DateTime createdAt});
+
+Future<Map<int, List<_PreservedVersion>>> _localVersionsByChapterIndex(
+  AppDatabase db,
+  int projectId,
+) async {
+  final chapters = await db.chaptersOf(projectId);
+  final indexById = {for (final chapter in chapters) chapter.id: chapter.index};
+  final rows = await (db.select(db.chapterVersions)
+        ..where((t) => t.projectId.equals(projectId)))
+      .get();
+  final result = <int, List<_PreservedVersion>>{};
+  for (final row in rows) {
+    final index = indexById[row.chapterId];
+    if (index == null) continue;
+    result.putIfAbsent(index, () => []).add(
+          (
+            body: row.body,
+            wordCount: row.wordCount,
+            source: row.source,
+            createdAt: row.createdAt,
+          ),
+        );
+  }
+  return result;
+}
+
+Future<void> _restorePreservedVersions(
+  AppDatabase db,
+  int projectId,
+  Map<int, List<_PreservedVersion>> preserved,
+) async {
+  if (preserved.isEmpty) return;
+  final chapters = await db.chaptersOf(projectId);
+  final indexToId = {for (final chapter in chapters) chapter.index: chapter.id};
+  for (final entry in preserved.entries) {
+    final chapterId = indexToId[entry.key];
+    if (chapterId == null) continue;
+    final existing = await (db.select(db.chapterVersions)
+          ..where((t) => t.chapterId.equals(chapterId)))
+        .get();
+    final seen = {
+      for (final row in existing)
+        '${row.createdAt.millisecondsSinceEpoch}:${row.body.hashCode}',
+    };
+    for (final version in entry.value) {
+      final key = '${version.createdAt.millisecondsSinceEpoch}:${version.body.hashCode}';
+      if (seen.contains(key)) continue;
+      await db.into(db.chapterVersions).insert(
+            ChapterVersionsCompanion.insert(
+              projectId: projectId,
+              chapterId: chapterId,
+              body: version.body,
+              wordCount: Value(version.wordCount),
+              source: Value(version.source),
+              createdAt: Value(version.createdAt),
+            ),
+          );
+    }
+    // 合并后只留最近的 30 条，避免长期同步把版本表撑大。
+    final merged = await (db.select(db.chapterVersions)
+          ..where((t) => t.chapterId.equals(chapterId))
+          ..orderBy([
+            (t) => OrderingTerm(expression: t.createdAt, mode: OrderingMode.desc),
+          ]))
+        .get();
+    for (final row in merged.skip(30)) {
+      await (db.delete(db.chapterVersions)..where((t) => t.id.equals(row.id))).go();
+    }
+  }
 }
 
 Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle) async {
@@ -485,6 +574,8 @@ Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle)
       tone: plan.tone,
       notes: plan.notes,
       source: 'sync',
+      // 还原时项目 updatedAt 用快照里的值，不能被这里抬成本机当前时间。
+      touchProjectAfter: false,
     );
   }
 

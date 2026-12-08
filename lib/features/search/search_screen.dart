@@ -11,6 +11,7 @@ import '../../domain/search/paragraph_clue.dart';
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 import '../entities/entity_sheet.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 /// 正文检索：按情节找段落，也可以只看某个角色出现过的所有段落。
 class SearchScreen extends ConsumerStatefulWidget {

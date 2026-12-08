@@ -4,7 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/utils/ids.dart';
 import '../../data/db/app_database.dart';
-import 'github_client.dart';
+import '../../domain/sync/github_client.dart';
 
 /// 同步配置：仓库地址、分支、Token。
 class SyncSettings {

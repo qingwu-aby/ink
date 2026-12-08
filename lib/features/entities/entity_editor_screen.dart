@@ -14,6 +14,7 @@ import '../../providers.dart';
 import '../editor/chapter_ux_helpers.dart';
 import '../relations/relation_editor_sheet.dart';
 import 'facts_panel.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 class EntityEditorScreen extends ConsumerStatefulWidget {
   const EntityEditorScreen({

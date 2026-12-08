@@ -8,6 +8,7 @@ import '../../core/widgets/common.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 // ───────────────────────────── 纯函数（可单测） ─────────────────────────────
 

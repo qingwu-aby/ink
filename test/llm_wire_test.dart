@@ -4,7 +4,7 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kedao/data/db/app_database.dart';
-import 'package:kedao/domain/llm/ai_settings_store.dart';
+import 'package:kedao/data/settings/ai_settings_store.dart';
 import 'package:kedao/domain/llm/llm_client.dart';
 
 LlmConfig cfg(LlmApi api, {String model = 'x'}) => LlmConfig(

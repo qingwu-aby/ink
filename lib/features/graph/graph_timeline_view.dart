@@ -4,6 +4,7 @@ import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/taxonomy.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 /// 时间轴：上方是逐章提及密度，中间是实体 × 章节热力行，
 /// 金色游标停在哪一章，就报那一章的在场人数与有效关系数。

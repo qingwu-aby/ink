@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kedao/domain/text/smart_typing.dart';
+import 'package:kedao/features/editor/smart_typing.dart';
 
 // 编辑器体验层：自动配对、排版清理、段落跳转都是纯函数，
 // 这里把它们按「作者真会遇到的输入序列」钉死，避免以后改出反人类行为。

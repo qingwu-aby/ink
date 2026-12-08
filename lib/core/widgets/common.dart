@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/palette.dart';
 import '../../domain/taxonomy.dart';
+import '../theme/entity_kind_visuals.dart';
 
 /// 带标题的卡片容器，统一边框与内边距。
 class SectionCard extends StatelessWidget {

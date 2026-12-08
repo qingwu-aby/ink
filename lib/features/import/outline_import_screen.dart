@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -85,8 +86,9 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
 
   Future<void> _accept(String text, String label) async {
     final db = ref.read(databaseProvider);
-    final parsed = OutlineParser.parse(text);
-    final book = BookOutlineParser.parse(text);
+    // 解析放后台 isolate：整本总纲几万字，大文档不能在 UI 线程上卡几秒。
+    final parsed = await compute(_parseChapters, text);
+    final book = await compute(_parseBook, text);
     final bookPlan = await planBookOutlineImport(
       db,
       projectId: widget.projectId,
@@ -177,46 +179,50 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
 
   Future<void> _apply() async {
     final db = ref.read(databaseProvider);
-    if (_isBookMode) {
-      final plan = _bookPlan!;
-      setState(() => _busy = true);
-      final outcome = await applyBookOutlineImport(
+    setState(() => _busy = true);
+    try {
+      if (_isBookMode) {
+        final plan = _bookPlan!;
+        final outcome = await applyBookOutlineImport(
+          db,
+          projectId: widget.projectId,
+          plan: plan,
+          mode: _mode,
+          importEntities: _importEntities,
+          createPlaceholderChapters: _placeholders,
+        );
+        if (!mounted) return;
+        final message = outcome.summary +
+            (outcome.warnings.isEmpty ? '' : '（${outcome.warnings.first}）');
+        _snack(message);
+        context.go('/p/${widget.projectId}');
+        return;
+      }
+
+      final plan = _chapterPlan;
+      if (plan == null || plan.isEmpty) return;
+      final outcome = await applyOutlineImport(
         db,
         projectId: widget.projectId,
         plan: plan,
         mode: _mode,
-        importEntities: _importEntities,
-        createPlaceholderChapters: _placeholders,
+        createMissingChapters: _createMissing,
       );
       if (!mounted) return;
-      setState(() => _busy = false);
-      final message = outcome.summary +
-          (outcome.warnings.isEmpty ? '' : '（${outcome.warnings.first}）');
-      _snack(message);
-      context.go('/p/${widget.projectId}');
-      return;
-    }
-
-    final plan = _chapterPlan;
-    if (plan == null || plan.isEmpty) return;
-    setState(() => _busy = true);
-    final outcome = await applyOutlineImport(
-      db,
-      projectId: widget.projectId,
-      plan: plan,
-      mode: _mode,
-      createMissingChapters: _createMissing,
-    );
-    if (!mounted) return;
-    setState(() => _busy = false);
-    final parts = <String>[
-      if (outcome.createdChapters > 0) '新建 ${outcome.createdChapters} 章',
-      if (outcome.writtenOutlines > 0) '写入 ${outcome.writtenOutlines} 条章纲',
-      if (outcome.skipped > 0) '跳过 ${outcome.skipped} 条',
-    ];
-    _snack(parts.isEmpty ? '没有可导入的内容' : parts.join('，'));
-    if (outcome.chapterIds.isNotEmpty) {
-      context.pushReplacement('/p/${widget.projectId}/outline');
+      final parts = <String>[
+        if (outcome.createdChapters > 0) '新建 ${outcome.createdChapters} 章',
+        if (outcome.writtenOutlines > 0) '写入 ${outcome.writtenOutlines} 条章纲',
+        if (outcome.skipped > 0) '跳过 ${outcome.skipped} 条',
+      ];
+      _snack(parts.isEmpty ? '没有可导入的内容' : parts.join('，'));
+      if (outcome.chapterIds.isNotEmpty) {
+        context.pushReplacement('/p/${widget.projectId}/outline');
+      }
+    } catch (error) {
+      // 导入失败必须把「导入中」复位，否则按钮永久禁用、只能杀 App。
+      if (mounted) _snack('导入失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -873,3 +879,8 @@ class _PreviewTile extends StatelessWidget {
     );
   }
 }
+
+/// `compute` 要求顶层函数：解析放在后台 isolate，别卡 UI 线程。
+OutlineParseResult _parseChapters(String text) => OutlineParser.parse(text);
+
+BookOutlineParseResult _parseBook(String text) => BookOutlineParser.parse(text);

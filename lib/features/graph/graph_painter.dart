@@ -9,6 +9,7 @@ import '../../domain/graph/force_layout.dart';
 import '../../domain/graph/graph_clusters.dart';
 import '../../domain/taxonomy.dart';
 import 'graph_style.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 /// 图谱的绘制层。
 ///

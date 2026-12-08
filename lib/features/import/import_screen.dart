@@ -312,17 +312,31 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
 
     final db = ref.read(databaseProvider);
     final createdIds = <int>[];
-    for (final draft in drafts) {
-      final id = await db.createChapter(
-        projectId: widget.projectId,
-        title: draft.title,
-        body: draft.body,
-      );
-      createdIds.add(id);
+    try {
+      // 实体只查一次、整批一个事务：几百章一次导入时，中途失败不会留下半本书。
       final entities = await db.entitiesOf(widget.projectId);
-      if (entities.isNotEmpty) {
-        await db.replaceMentions(id, EntityMatcher(entities).scan(draft.body));
+      final matcher = EntityMatcher(entities);
+      await db.transaction(() async {
+        for (final draft in drafts) {
+          final id = await db.createChapter(
+            projectId: widget.projectId,
+            title: draft.title,
+            body: draft.body,
+          );
+          createdIds.add(id);
+          if (entities.isNotEmpty) {
+            await db.replaceMentions(id, matcher.scan(draft.body));
+          }
+        }
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('导入失败（本次导入已回滚）：$error')),
+        );
       }
+      return;
     }
 
     if (!mounted) return;

@@ -6,6 +6,7 @@ import '../../data/db/app_database.dart';
 import '../../domain/graph/graph_insights.dart';
 import '../../domain/taxonomy.dart';
 import 'graph_style.dart';
+import '../../core/theme/entity_kind_visuals.dart';
 
 /// 聚焦卡里的一行关系：颜色点 + 关系名 + 对方名字。
 class GraphFocusRelation {
