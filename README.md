@@ -147,6 +147,28 @@ storeFile=kedao-release.jks
 > 这两个文件丢了就没法给已上架的包做增量更新——请自己备份好，别只存在这台机器上。
 > 当前的 keystore 是本地生成的（CN=Kedao），Play 上架前可按需换成自己的证书。
 
+### Windows（桌面版 / MSIX）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1   # Release 构建 + MSIX 打包
+powershell -ExecutionPolicy Bypass -File scripts\run_windows.ps1     # 本机调试运行
+```
+
+前置：Windows 10 1809+ / 11，**Visual Studio 2022 且勾选「使用 C++ 的桌面开发」**（或 VS Build Tools 的 VCTools 工作负载），Flutter 3.50+。
+
+桌面版按 Windows 官方应用的口径做了这几件事：
+
+- **原生窗口**：标题「可道 · 长篇小说工作台」，首屏 1360×900 并居中（避开任务栏），最小 1024×680；
+  **单实例**——重复启动会唤起已有窗口，而不是开第二个进程抢同一个 SQLite 文件
+- **跟随系统主题**：标题栏用 DWM immersive dark mode，系统切换深浅色时实时重绘
+- **字体**：界面 Segoe UI（回退 Microsoft YaHei UI），正文宋体（SimSun），中英混排行高稳定
+- **桌面交互**：`Ctrl+1..5` 切换五个标签页、`Ctrl+F` 检索正文；去掉 Material 的 overscroll 光晕
+- **打包**：`pubspec.yaml` 里的 `msix_config` + `dart run msix:create` 产出 `kedao.msix`（未签名，商店会重签）；
+  上架 Microsoft Store 前要把 identity / publisher 换成 Partner Center 保留的值，
+  完整检查单见 [docs/WINDOWS.md](docs/WINDOWS.md)
+- **数据位置**：`%APPDATA%\Kedao\Mopu\mopu.sqlite`（移动端仍是文档目录，老书不丢）；
+  受限环境（安全软件拦未签名程序写用户目录、绿色版放 U 盘等）用环境变量 `KEDAO_DATA_DIR` 指定数据目录
+
 ## 界面
 
 **书架** — 每本书的字数进度、实体与关系规模、类型构成
@@ -242,11 +264,19 @@ storeFile=kedao-release.jks
 ```bash
 flutter pub get
 dart run build_runner build          # 生成 Drift 代码
-flutter run                          # 手机 / 模拟器 / macOS 都可以
+flutter run                          # 手机 / 模拟器 / macOS / Windows 都可以
 flutter test                         # 领域层单测
 ```
 
 要求 Flutter 3.50+ / Dart 3.14+。
+
+Windows 上首次要装 VS 2022 的 C++ 桌面工作负载，之后：
+
+```powershell
+flutter run -d windows                      # 或 scripts\run_windows.ps1
+flutter build windows --release             # 或 scripts\build_windows.ps1
+dart run msix:create                        # 打成可安装的 MSIX
+```
 
 首次启动会自动铺一个示例项目《听雨录》：15 个实体、19 条关系、3 章正文。
 其中**故意留了一处矛盾**——老周在第二章被写死，第三章又端着热酒出场——
@@ -262,6 +292,7 @@ lib/
     theme/                      墨色主题（宣纸 / 夜两套）
     widgets/                    通用组件
     router/                     go_router（全部页面路由集中在此）
+    input/                      桌面快捷键（Ctrl+1..5 / Ctrl+F，随平台切 Cmd）
     utils/                      字数统计、容错 JSON
   data/db/                      Drift 表定义 + 查询（含递归 CTE 子图、12 条规则的数据源）
   domain/

@@ -31,6 +31,7 @@ class _MopuAppState extends ConsumerState<MopuApp> {
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
         themeMode: themeMode,
+        scrollBehavior: const AppScrollBehavior(),
         routerConfig: router,
         locale: const Locale('zh', 'CN'),
         supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
@@ -41,5 +42,30 @@ class _MopuAppState extends ConsumerState<MopuApp> {
         ],
       ),
     );
+  }
+}
+
+/// 桌面端的滚动观感：去掉 Material 的拉伸光晕（overscroll indicator）。
+/// Windows / macOS 官方应用滚到头就是停住，不会出现一圈彩色涟漪；
+/// 触摸设备仍然保留 Material 的默认反馈。
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    switch (getPlatform(context)) {
+      case TargetPlatform.windows:
+      case TargetPlatform.linux:
+      case TargetPlatform.macOS:
+        return child;
+      case TargetPlatform.android:
+      case TargetPlatform.iOS:
+      case TargetPlatform.fuchsia:
+        return super.buildOverscrollIndicator(context, child, details);
+    }
   }
 }

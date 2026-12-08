@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/input/app_shortcuts.dart';
 import '../../core/theme/palette.dart';
 import '../../features/editor/chapters_screen.dart';
 import '../../features/entities/entities_screen.dart';
@@ -13,7 +14,8 @@ import '../export/export_sheet.dart';
 
 /// 项目内的标签页序号。用 ValueNotifier 而不是路由，
 /// 因为带 :pid 的分支路由不被 go_router 的 StatefulShellRoute 允许。
-final projectTabProvider = Provider.family<ValueNotifier<int>, int>((ref, projectId) {
+final projectTabProvider =
+    Provider.family<ValueNotifier<int>, int>((ref, projectId) {
   final notifier = ValueNotifier<int>(0);
   ref.onDispose(notifier.dispose);
   return notifier;
@@ -47,93 +49,102 @@ class ProjectShell extends ConsumerWidget {
 
     void select(int index) => tab.value = index;
 
-    return ValueListenableBuilder<int>(
-      valueListenable: tab,
-      builder: (context, current, _) {
-        return Scaffold(
-          appBar: AppBar(
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-              tooltip: '书架',
-              onPressed: () => context.go('/'),
-            ),
-            title: Text(
-              project?.title ?? '…',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: Serif.family,
-                fontFamilyFallback: Serif.fallback,
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
+    return ProjectShortcuts(
+      onTab: select,
+      onSearch: () => context.push('/p/$projectId/search'),
+      child: ValueListenableBuilder<int>(
+        valueListenable: tab,
+        builder: (context, current, _) {
+          return Scaffold(
+            appBar: AppBar(
+              leading: IconButton(
+                icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                tooltip: '书架',
+                onPressed: () => context.go('/'),
               ),
-            ),
-            actions: [
-              IconButton(
-                tooltip: '检索正文',
-                onPressed: () => context.push('/p/$projectId/search'),
-                icon: const Icon(Icons.search, size: 20),
+              title: Text(
+                project?.title ?? '…',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: Serif.family,
+                  fontFamilyFallback: Serif.fallback,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              if (wide) ...[
-                TextButton.icon(
-                  onPressed: () => context.push('/p/$projectId/import'),
-                  icon: const Icon(Icons.file_download_outlined, size: 17),
-                  label: const Text('导入'),
-                ),
-                TextButton.icon(
-                  onPressed: () => showExportSheet(context, projectId: projectId),
-                  icon: const Icon(Icons.ios_share, size: 17),
-                  label: const Text('导出'),
-                ),
-                _ProjectMoreMenu(projectId: projectId, includeFileActions: false),
+              actions: [
                 IconButton(
-                  onPressed: () => context.push('/settings'),
-                  icon: const Icon(Icons.tune, size: 19),
-                  tooltip: '设置',
+                  tooltip: '检索正文',
+                  onPressed: () => context.push('/p/$projectId/search'),
+                  icon: const Icon(Icons.search, size: 20),
                 ),
-                const SizedBox(width: 6),
-              ] else
-                _ProjectMoreMenu(projectId: projectId, includeFileActions: true),
-            ],
-          ),
-          body: wide
-              ? Row(
-                  children: [
-                    NavigationRail(
-                      selectedIndex: current,
-                      onDestinationSelected: select,
-                      labelType: NavigationRailLabelType.all,
-                      groupAlignment: -0.85,
-                      destinations: [
-                        for (final d in _destinations)
-                          NavigationRailDestination(
-                            icon: Icon(d.icon),
-                            selectedIcon: Icon(d.selectedIcon),
-                            label: Text(d.label),
-                          ),
-                      ],
-                    ),
-                    VerticalDivider(width: 1, thickness: 1, color: context.border),
-                    Expanded(child: _Tabs(projectId: projectId, index: current)),
-                  ],
-                )
-              : _Tabs(projectId: projectId, index: current),
-          bottomNavigationBar: wide
-              ? null
-              : NavigationBar(
-                  selectedIndex: current,
-                  onDestinationSelected: select,
-                  destinations: [
-                    for (final d in _destinations)
-                      NavigationDestination(
-                        icon: Icon(d.icon, size: 22),
-                        selectedIcon: Icon(d.selectedIcon, size: 22),
-                        label: d.label,
+                if (wide) ...[
+                  TextButton.icon(
+                    onPressed: () => context.push('/p/$projectId/import'),
+                    icon: const Icon(Icons.file_download_outlined, size: 17),
+                    label: const Text('导入'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () =>
+                        showExportSheet(context, projectId: projectId),
+                    icon: const Icon(Icons.ios_share, size: 17),
+                    label: const Text('导出'),
+                  ),
+                  _ProjectMoreMenu(
+                      projectId: projectId, includeFileActions: false),
+                  IconButton(
+                    onPressed: () => context.push('/settings'),
+                    icon: const Icon(Icons.tune, size: 19),
+                    tooltip: '设置',
+                  ),
+                  const SizedBox(width: 6),
+                ] else
+                  _ProjectMoreMenu(
+                      projectId: projectId, includeFileActions: true),
+              ],
+            ),
+            body: wide
+                ? Row(
+                    children: [
+                      NavigationRail(
+                        selectedIndex: current,
+                        onDestinationSelected: select,
+                        labelType: NavigationRailLabelType.all,
+                        groupAlignment: -0.85,
+                        destinations: [
+                          for (final d in _destinations)
+                            NavigationRailDestination(
+                              icon: Icon(d.icon),
+                              selectedIcon: Icon(d.selectedIcon),
+                              label: Text(d.label),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-        );
-      },
+                      VerticalDivider(
+                          width: 1, thickness: 1, color: context.border),
+                      Expanded(
+                          child: _Tabs(projectId: projectId, index: current)),
+                    ],
+                  )
+                : _Tabs(projectId: projectId, index: current),
+            bottomNavigationBar: wide
+                ? null
+                : NavigationBar(
+                    selectedIndex: current,
+                    onDestinationSelected: select,
+                    destinations: [
+                      for (final d in _destinations)
+                        NavigationDestination(
+                          icon: Icon(d.icon, size: 22),
+                          selectedIcon: Icon(d.selectedIcon, size: 22),
+                          label: d.label,
+                        ),
+                    ],
+                  ),
+          );
+        },
+      ),
     );
   }
 }
@@ -170,7 +181,8 @@ class _Dest {
 ///
 /// 宽屏已经有导入/导出按钮，所以只补工具页；窄屏则把文件操作也一并收进来。
 class _ProjectMoreMenu extends StatelessWidget {
-  const _ProjectMoreMenu({required this.projectId, required this.includeFileActions});
+  const _ProjectMoreMenu(
+      {required this.projectId, required this.includeFileActions});
 
   final int projectId;
   final bool includeFileActions;

@@ -55,3 +55,9 @@ app.*.map.json
 android/key.properties
 android/app/*.jks
 android/app/*.keystore
+
+# Windows 代码签名证书（MSIX）
+*.pfx
+*.cer
+/build/certs/
+

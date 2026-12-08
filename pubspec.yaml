@@ -1,4 +1,4 @@
-name: kedao
+﻿name: kedao
 description: "可道 · 小说写作知识图谱 — 正文与图谱双向绑定的长篇小说写作台"
 publish_to: 'none'
 version: 1.1.0+1
@@ -25,6 +25,8 @@ dependencies:
   xml: ^6.5.0
 
 dev_dependencies:
+  # Windows 商店 / 安装包：把 flutter build windows 的产物打成 MSIX。
+  msix: ^3.16.0
   flutter_test:
     sdk: flutter
   sqlite3: ^2.4.6
@@ -37,3 +39,17 @@ flutter:
 
   assets:
     - assets/logo/
+
+# ---------------------------------------------------------------------------
+# Windows 打包（MSIX）。flutter pub run msix:create 读取这里的配置。
+# identity_name / publisher 在正式上架 Microsoft Store 时必须换成 Partner Center
+# 里为该应用保留的「包/发布者」值（见 docs/WINDOWS.md）。
+# ---------------------------------------------------------------------------
+msix_config:
+  display_name: 可道 · 长篇小说工作台
+  publisher_display_name: Kedao
+  identity_name: com.kedao.mopu
+  description: 本地优先的长篇小说写作台：章节、人物关系图谱、时间线、伏笔与一致性校验。
+  msix_version: 1.1.0.0
+  logo_path: assets/icon/app_icon.png
+  capabilities: internetClient

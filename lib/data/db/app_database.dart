@@ -6,6 +6,7 @@ import '../../core/utils/ids.dart';
 import '../../domain/search/paragraph_splitter.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import 'database_location.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
@@ -136,7 +137,15 @@ class ExtractionCandidateDraft {
   ],
 )
 class AppDatabase extends _$AppDatabase {
-  AppDatabase() : super(driftDatabase(name: 'mopu'));
+  /// 桌面端用应用支持目录（Windows：%APPDATA%\\Kedao\\Mopu），移动端沿用文档目录。
+  /// 父目录由 [DatabaseLocation] 负责创建，避免 sqlite 打不开库（SQLITE_CANTOPEN）。
+  AppDatabase()
+      : super(driftDatabase(
+          name: 'mopu',
+          native: DriftNativeOptions(
+            databaseDirectory: DatabaseLocation.directory,
+          ),
+        ));
 
   /// 测试用：传内存数据库。
   AppDatabase.forTesting(super.executor);

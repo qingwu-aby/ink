@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import 'palette.dart';
@@ -8,6 +9,11 @@ abstract final class AppTheme {
 
   static ThemeData _build(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
+
+    // Windows 上把界面字体钉到 Segoe UI：Flutter 的默认字体在 Windows 上会
+    // 走引擎内置回退，中英文混排时常出现行高跳动；显式指定 + 微软雅黑兜底
+    // 更接近 WinUI 官方应用的排版。其它平台保持各自的系统字体不变。
+    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
 
     final scheme = ColorScheme.fromSeed(
       seedColor: Mo.vermilion,
@@ -37,18 +43,42 @@ abstract final class AppTheme {
     );
 
     final textTheme = TextTheme(
-      displaySmall: serif.copyWith(fontSize: 34, fontWeight: FontWeight.w600, height: 1.25),
-      headlineMedium: serif.copyWith(fontSize: 27, fontWeight: FontWeight.w600, height: 1.3),
-      headlineSmall: serif.copyWith(fontSize: 22, fontWeight: FontWeight.w600, height: 1.35),
-      titleLarge: serif.copyWith(fontSize: 19, fontWeight: FontWeight.w600, height: 1.4),
-      titleMedium: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: body, letterSpacing: 0.1),
-      titleSmall: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: soft, letterSpacing: 0.3),
+      displaySmall: serif.copyWith(
+          fontSize: 34, fontWeight: FontWeight.w600, height: 1.25),
+      headlineMedium: serif.copyWith(
+          fontSize: 27, fontWeight: FontWeight.w600, height: 1.3),
+      headlineSmall: serif.copyWith(
+          fontSize: 22, fontWeight: FontWeight.w600, height: 1.35),
+      titleLarge: serif.copyWith(
+          fontSize: 19, fontWeight: FontWeight.w600, height: 1.4),
+      titleMedium: TextStyle(
+          fontSize: 15.5,
+          fontWeight: FontWeight.w600,
+          color: body,
+          letterSpacing: 0.1),
+      titleSmall: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: soft,
+          letterSpacing: 0.3),
       bodyLarge: TextStyle(fontSize: 15, height: 1.6, color: body),
       bodyMedium: TextStyle(fontSize: 13.5, height: 1.55, color: soft),
       bodySmall: TextStyle(fontSize: 12, height: 1.45, color: muted),
-      labelLarge: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: body, letterSpacing: 0.2),
-      labelMedium: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: muted, letterSpacing: 0.4),
-      labelSmall: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: muted, letterSpacing: 0.6),
+      labelLarge: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: body,
+          letterSpacing: 0.2),
+      labelMedium: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w500,
+          color: muted,
+          letterSpacing: 0.4),
+      labelSmall: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w500,
+          color: muted,
+          letterSpacing: 0.6),
     );
 
     return ThemeData(
@@ -56,6 +86,15 @@ abstract final class AppTheme {
       brightness: brightness,
       colorScheme: scheme,
       textTheme: textTheme,
+      // 只在 Windows 上覆盖字体；null 表示交给平台默认。
+      fontFamily: isWindows ? 'Segoe UI' : null,
+      fontFamilyFallback: isWindows
+          ? const <String>[
+              'Segoe UI Variable Text',
+              'Microsoft YaHei UI',
+              'Microsoft YaHei',
+            ]
+          : null,
       scaffoldBackgroundColor: isDark ? Mo.night : Mo.paper,
       canvasColor: isDark ? Mo.night : Mo.paper,
       splashFactory: InkSparkle.splashFactory,
@@ -67,7 +106,8 @@ abstract final class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: serif.copyWith(fontSize: 19, fontWeight: FontWeight.w600),
+        titleTextStyle:
+            serif.copyWith(fontSize: 19, fontWeight: FontWeight.w600),
       ),
       dividerTheme: DividerThemeData(
         color: isDark ? Mo.nightLine : Mo.lineSoft,
@@ -90,14 +130,16 @@ abstract final class AppTheme {
           foregroundColor: isDark ? const Color(0xFF20100C) : Colors.white,
           minimumSize: const Size(0, 44),
           padding: const EdgeInsets.symmetric(horizontal: 18),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.sm)),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(Radii.sm)),
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: isDark ? const Color(0xFFE08A7C) : Mo.vermilion,
-          textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          textStyle:
+              const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -105,14 +147,18 @@ abstract final class AppTheme {
           foregroundColor: body,
           side: BorderSide(color: isDark ? Mo.nightLine : Mo.line),
           minimumSize: const Size(0, 44),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.sm)),
-          textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(Radii.sm)),
+          textStyle:
+              const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: isDark ? Mo.nightSunken : Mo.paperSunken.withValues(alpha: 0.55),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        fillColor:
+            isDark ? Mo.nightSunken : Mo.paperSunken.withValues(alpha: 0.55),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         hintStyle: TextStyle(color: muted, fontSize: 14),
         labelStyle: TextStyle(color: soft, fontSize: 13.5),
         border: OutlineInputBorder(
@@ -125,7 +171,9 @@ abstract final class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(Radii.sm),
-          borderSide: BorderSide(color: isDark ? const Color(0xFFE08A7C) : Mo.vermilion, width: 1.4),
+          borderSide: BorderSide(
+              color: isDark ? const Color(0xFFE08A7C) : Mo.vermilion,
+              width: 1.4),
         ),
       ),
       chipTheme: ChipThemeData(
@@ -133,7 +181,8 @@ abstract final class AppTheme {
         side: BorderSide(color: isDark ? Mo.nightLine : Mo.lineSoft),
         labelStyle: TextStyle(fontSize: 12, color: soft),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.xs)),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Radii.xs)),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: isDark ? Mo.nightRaised : Mo.paperRaised,
@@ -148,7 +197,8 @@ abstract final class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: isDark ? Mo.nightRaised : Mo.paperRaised,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Radii.lg)),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: isDark ? Mo.nightRaised : Mo.paperRaised,
@@ -160,14 +210,18 @@ abstract final class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => TextStyle(
             fontSize: 11,
-            fontWeight: states.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w400,
-            color: states.contains(WidgetState.selected) ? scheme.primary : muted,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w600
+                : FontWeight.w400,
+            color:
+                states.contains(WidgetState.selected) ? scheme.primary : muted,
           ),
         ),
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
             size: 22,
-            color: states.contains(WidgetState.selected) ? scheme.primary : muted,
+            color:
+                states.contains(WidgetState.selected) ? scheme.primary : muted,
           ),
         ),
       ),
@@ -178,14 +232,17 @@ abstract final class AppTheme {
             : Mo.vermilion.withValues(alpha: 0.10),
         selectedIconTheme: IconThemeData(color: scheme.primary, size: 22),
         unselectedIconTheme: IconThemeData(color: muted, size: 22),
-        selectedLabelTextStyle: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: scheme.primary),
+        selectedLabelTextStyle: TextStyle(
+            fontSize: 11.5, fontWeight: FontWeight.w600, color: scheme.primary),
         unselectedLabelTextStyle: TextStyle(fontSize: 11.5, color: muted),
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: isDark ? const Color(0xFF2A2620) : Mo.ink,
-        contentTextStyle: const TextStyle(fontSize: 13.5, color: Color(0xFFF6F2E9)),
+        contentTextStyle:
+            const TextStyle(fontSize: 13.5, color: Color(0xFFF6F2E9)),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.sm)),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Radii.sm)),
       ),
       scrollbarTheme: ScrollbarThemeData(
         thumbColor: WidgetStatePropertyAll(

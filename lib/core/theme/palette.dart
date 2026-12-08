@@ -36,6 +36,10 @@ abstract final class Serif {
   static const family = 'Songti SC';
   static const fallback = <String>[
     'STSong',
+    // Windows 自带的宋体；SimSun 的中文名也一并列出，
+    // 部分系统的字体表只认其中之一。
+    'SimSun',
+    '宋体',
     'Noto Serif CJK SC',
     'Source Han Serif SC',
     'Noto Serif SC',

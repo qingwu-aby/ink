@@ -4,9 +4,9 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../data/db/app_database.dart';
+import '../../data/db/database_location.dart';
 
 /// 备份相关操作失败时抛这个，界面可以直接拿 [message] 展示。
 class BackupException implements Exception {
@@ -42,7 +42,7 @@ class BackupService {
   /// manifest 结构版本，字段变了就加一。
   static const int formatVersion = 1;
 
-  static const String dbFileName = 'mopu.sqlite';
+  static const String dbFileName = DatabaseLocation.fileName;
   static const String manifestFileName = 'manifest.json';
   static const String pendingImportFileName = 'pending_import.json';
 
@@ -58,9 +58,9 @@ class BackupService {
 
   // ───────────────────────────── 路径 ─────────────────────────────
 
-  /// drift_flutter 的默认落盘目录（数据库文件就在这下面）。
+  /// 数据库所在目录（和 [DatabaseLocation] 同一处，备份/导入才不会拿错库）。
   static Future<Directory> defaultSupportDirectory() =>
-      getApplicationDocumentsDirectory();
+      DatabaseLocation.directory();
 
   /// 当前数据库文件的绝对路径；内存库或查不到时返回 null。
   static Future<String?> databaseFilePath(AppDatabase db) async {
