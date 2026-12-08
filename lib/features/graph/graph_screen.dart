@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 import '../../domain/graph/force_layout.dart';
 import '../../domain/graph/graph_algorithms.dart';
 import '../../domain/graph/graph_builder.dart';

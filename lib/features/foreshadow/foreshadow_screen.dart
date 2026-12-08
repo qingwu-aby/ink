@@ -7,7 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/palette.dart';
 import '../../core/utils/text_utils.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../providers.dart';
 import '../editor/chapter_ux_helpers.dart';
 
@@ -209,7 +210,9 @@ class _ForeshadowScreenState extends ConsumerState<ForeshadowScreen> {
       ),
     );
     if (chapter == null || !mounted) return;
-    await ref.read(databaseProvider).resolveForeshadow(foreshadow.id, chapter);
+    await ref
+        .read(repositoryProvider)
+        .resolveForeshadow(foreshadow.id, chapter);
     if (mounted) _toast('已标记在第 $chapter 章回收');
   }
 
@@ -218,7 +221,9 @@ class _ForeshadowScreenState extends ConsumerState<ForeshadowScreen> {
     String status,
     String message,
   ) async {
-    await ref.read(databaseProvider).setForeshadowStatus(foreshadow.id, status);
+    await ref
+        .read(repositoryProvider)
+        .setForeshadowStatus(foreshadow.id, status);
     if (mounted) _toast(message);
   }
 
@@ -244,7 +249,7 @@ class _ForeshadowScreenState extends ConsumerState<ForeshadowScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await ref.read(databaseProvider).deleteForeshadow(foreshadow.id);
+    await ref.read(repositoryProvider).deleteForeshadow(foreshadow.id);
     if (mounted) _toast('已删掉那条伏笔');
   }
 
@@ -637,7 +642,7 @@ class _ForeshadowSheetState extends ConsumerState<_ForeshadowSheet> {
   Future<void> _save() async {
     final hook = _hook.text.trim();
     if (hook.isEmpty) return;
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     final existing = widget.existing;
     final resolved = _resolved;
     // 回收章优先：填了回收章就是已回收；没填就不能停在「已回收」

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 import '../../domain/graph/graph_clusters.dart';
 import '../../domain/taxonomy.dart';
 import 'graph_style.dart';

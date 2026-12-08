@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../core/theme/palette.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 import '../../domain/graph/force_layout.dart';
 import '../../domain/graph/graph_clusters.dart';
 import '../../domain/taxonomy.dart';

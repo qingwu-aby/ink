@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 import '../outline/outline_editor_sheet.dart';

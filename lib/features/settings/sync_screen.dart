@@ -4,8 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/sync/github_client.dart';
-import '../../domain/sync/sync_service.dart';
-import '../../data/settings/sync_settings.dart';
+import '../../app/settings/sync_settings.dart';
 import '../../providers.dart';
 
 class SyncScreen extends ConsumerStatefulWidget {
@@ -20,7 +19,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   final _branch = TextEditingController(text: 'main');
   final _token = TextEditingController();
 
-  late final SyncSettingsStore _store = SyncSettingsStore(ref.read(databaseProvider));
+  late final SyncSettingsStore _store =
+      ref.read(repositoryProvider).syncSettingsStore();
 
   bool _loading = true;
   bool _busy = false;
@@ -139,7 +139,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
     });
     try {
       await _save();
-      var outcome = await runSync(db: ref.read(databaseProvider), store: _store);
+      var outcome = await ref.read(repositoryProvider).runSyncWith(_store);
 
       // 两边都改过：先问清楚，别静默覆盖
       if (outcome.needsDecision) {
@@ -153,11 +153,9 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
         }
         if (!mounted) return;
         setState(() => _busy = true);
-        outcome = await runSync(
-          db: ref.read(databaseProvider),
-          store: _store,
-          resolutions: choices,
-        );
+        outcome = await ref
+            .read(repositoryProvider)
+            .runSyncWith(_store, resolutions: choices);
       }
 
       if (!mounted) return;
@@ -176,7 +174,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
     }
   }
 
-  Future<Map<String, ConflictResolution>?> _askResolutions(List<SyncConflict> conflicts) {
+  Future<Map<String, ConflictResolution>?> _askResolutions(
+      List<SyncConflict> conflicts) {
     return showDialog<Map<String, ConflictResolution>>(
       context: context,
       barrierDismissible: false,
@@ -216,7 +215,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                         controller: _repo,
                         decoration: const InputDecoration(
                           labelText: '私有仓库',
-                          hintText: 'yourname/novel-sync 或 https://github.com/…',
+                          hintText:
+                              'yourname/novel-sync 或 https://github.com/…',
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -233,7 +233,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                         obscureText: true,
                         decoration: InputDecoration(
                           labelText: 'Personal Access Token',
-                          hintText: _hasToken ? '已保存，留空则沿用' : 'ghp_… （需要 repo 权限）',
+                          hintText:
+                              _hasToken ? '已保存，留空则沿用' : 'ghp_… （需要 repo 权限）',
                         ),
                       ),
                       if (_repoInfo != null) ...[
@@ -255,7 +256,9 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                           _status!,
                           style: context.texts.bodySmall?.copyWith(
                             height: 1.6,
-                            color: _statusIsError ? Theme.of(context).colorScheme.error : context.soft,
+                            color: _statusIsError
+                                ? Theme.of(context).colorScheme.error
+                                : context.soft,
                           ),
                         ),
                       ],
@@ -276,7 +279,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                                   ? const SizedBox(
                                       width: 16,
                                       height: 16,
-                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
                                     )
                                   : const Text('立即同步'),
                             ),
@@ -300,7 +304,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                           setState(() => _autoDaily = value);
                           await _store.setAutoDaily(value);
                         },
-                        title: Text('每天自动同步一次', style: context.texts.titleMedium),
+                        title:
+                            Text('每天自动同步一次', style: context.texts.titleMedium),
                         subtitle: Text(
                           '不做原生后台任务，只在打开 App 时检查；失败会隔一小时再试。',
                           style: context.texts.labelSmall,
@@ -340,10 +345,13 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Rule('平时谁新用谁，撞车时你说了算', '只有一边改过就直接合并（较新的胜出）。两边都改过同一本书时不会自动覆盖，'
-                          '会停下来让你逐本选择：用我的 / 用远端的 / 两个都留。'),
+                      _Rule(
+                          '平时谁新用谁，撞车时你说了算',
+                          '只有一边改过就直接合并（较新的胜出）。两边都改过同一本书时不会自动覆盖，'
+                              '会停下来让你逐本选择：用我的 / 用远端的 / 两个都留。'),
                       _Rule('正文提及会重新索引', '同步文件只带正文和实体表，提及是从正文重新扫出来的，不会带过去脏位置。'),
-                      _Rule('删除会同步（带墓碑）', '删项目时留一条墓碑，别的设备同步时若本地版本更旧就跟着删；若删除之后又改过，则保留并复活。'),
+                      _Rule('删除会同步（带墓碑）',
+                          '删项目时留一条墓碑，别的设备同步时若本地版本更旧就跟着删；若删除之后又改过，则保留并复活。'),
                     ],
                   ),
                 ),
@@ -377,11 +385,14 @@ class _OutcomeView extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            if (data.created.isNotEmpty) TagPill(label: '拉取新项目 ${data.created.length}', color: Mo.jade),
-            if (data.updated.isNotEmpty) TagPill(label: '更新 ${data.updated.length}', color: Mo.indigo),
+            if (data.created.isNotEmpty)
+              TagPill(label: '拉取新项目 ${data.created.length}', color: Mo.jade),
+            if (data.updated.isNotEmpty)
+              TagPill(label: '更新 ${data.updated.length}', color: Mo.indigo),
             if (data.removed.isNotEmpty)
               TagPill(label: '已删除 ${data.removed.length}', color: Mo.vermilion),
-            if (data.skipped.isNotEmpty) TagPill(label: '本地较新 ${data.skipped.length}', color: Mo.gold),
+            if (data.skipped.isNotEmpty)
+              TagPill(label: '本地较新 ${data.skipped.length}', color: Mo.gold),
             TagPill(
               label: data.pushed ? '已推送' : '未推送',
               color: data.pushed ? Theme.of(context).colorScheme.primary : null,
@@ -438,7 +449,6 @@ class _Rule extends StatelessWidget {
   }
 }
 
-
 /// 冲突面板：让作者逐本决定，而不是替他选。
 class _ConflictDialog extends StatefulWidget {
   const _ConflictDialog({required this.conflicts});
@@ -451,7 +461,8 @@ class _ConflictDialog extends StatefulWidget {
 
 class _ConflictDialogState extends State<_ConflictDialog> {
   late final Map<String, ConflictResolution> _choices = {
-    for (final conflict in widget.conflicts) conflict.syncId: ConflictResolution.keepBoth,
+    for (final conflict in widget.conflicts)
+      conflict.syncId: ConflictResolution.keepBoth,
   };
 
   String _time(DateTime value) {
@@ -507,7 +518,8 @@ class _ConflictDialogState extends State<_ConflictDialog> {
                                   resolution.label,
                                   style: const TextStyle(fontSize: 11.5),
                                 ),
-                                selected: _choices[conflict.syncId] == resolution,
+                                selected:
+                                    _choices[conflict.syncId] == resolution,
                                 onSelected: (_) => setState(
                                   () => _choices[conflict.syncId] = resolution,
                                 ),

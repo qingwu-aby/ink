@@ -5,7 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/palette.dart';
 import '../../core/utils/text_utils.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../providers.dart';
 
 // ───────────────────────── 纯逻辑（供 test/outline_helpers_test.dart 直接调用） ─────────────────────────
@@ -538,7 +539,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   }
 
   Future<void> _save() async {
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     final chapterId = _chapterId == -1 ? null : _chapterId;
     setState(() => _saving = true);
     try {
@@ -584,7 +585,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
           '「${event.title.trim().isEmpty ? '未命名事件' : event.title}」会从时间线上移除。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(databaseProvider).deleteEvent(event.id);
+    await ref.read(repositoryProvider).deleteEvent(event.id);
     if (mounted) Navigator.of(context).pop();
   }
 }

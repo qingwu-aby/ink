@@ -3,7 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../providers.dart';
 
 // ───────────────────────── 纯逻辑（供 test/outline_helpers_test.dart 直接调用） ─────────────────────────
@@ -147,7 +148,7 @@ class _FactsPanelState extends ConsumerState<FactsPanel> {
       message: '「${fact.factKey}」不再参与一致性校验，历史章节里的数值也就没人管了。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(databaseProvider).deleteFact(fact.id);
+    await ref.read(repositoryProvider).deleteFact(fact.id);
   }
 }
 
@@ -413,7 +414,7 @@ class _FactEditorSheetState extends ConsumerState<_FactEditorSheet> {
       return;
     }
     final since = int.tryParse(_since.text.trim()) ?? 1;
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     setState(() => _saving = true);
     try {
       await db.upsertFact(
@@ -442,7 +443,7 @@ class _FactEditorSheetState extends ConsumerState<_FactEditorSheet> {
       message: '「${fact.factKey}」不再参与一致性校验。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(databaseProvider).deleteFact(fact.id);
+    await ref.read(repositoryProvider).deleteFact(fact.id);
     if (mounted) Navigator.of(context).pop();
   }
 }

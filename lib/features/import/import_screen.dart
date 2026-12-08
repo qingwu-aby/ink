@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/import/chapter_splitter.dart';
 import '../../domain/llm/llm_client.dart';
 import '../../domain/text/entity_matcher.dart';
@@ -232,8 +233,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                     children: [
                       SizedBox(
                         width: 22,
-                        child:
-                            Text('$index', style: context.texts.labelMedium),
+                        child: Text('$index', style: context.texts.labelMedium),
                       ),
                       Expanded(
                         child: Column(
@@ -310,7 +310,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     if (drafts == null) return;
     setState(() => _busy = true);
 
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     final createdIds = <int>[];
     try {
       // 实体只查一次、整批一个事务：几百章一次导入时，中途失败不会留下半本书。
@@ -347,7 +347,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       if (ai != null && ai.enabled && ai.config.isReady) {
         final text = drafts.map((d) => d.body).join('\n\n');
         final entities =
-            await ref.read(databaseProvider).entitiesOf(widget.projectId);
+            await ref.read(repositoryProvider).entitiesOf(widget.projectId);
         if (!mounted) return;
         showDialog<void>(
           context: context,
@@ -374,7 +374,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
           final candidateDrafts = _candidateDrafts(result);
           final chapterId = createdIds.isEmpty ? null : createdIds.first;
           if (chapterId != null && candidateDrafts.isNotEmpty) {
-            await ref.read(databaseProvider).replaceCandidates(
+            await ref.read(repositoryProvider).replaceCandidates(
                   projectId: widget.projectId,
                   chapterId: chapterId,
                   drafts: candidateDrafts,

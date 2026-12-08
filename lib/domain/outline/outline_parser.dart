@@ -1,4 +1,4 @@
-import '../../core/utils/text_utils.dart';
+import '../../core/utils/chapter_patterns.dart';
 
 /// 从一份大纲文档里解析出来的一章。
 ///
@@ -151,20 +151,14 @@ abstract final class OutlineParser {
   };
 
   static final RegExp _mdHeading = RegExp(r'^(#{1,6})\s+(.*)$');
-  static final RegExp _cnChapter = RegExp(
-    r'^第\s*([0-9零〇一二两三四五六七八九十百千]{1,6})\s*[章节回]'
-    r'(?:[\s　:：、.．\-—]+(.*))?$',
-  );
   static final RegExp _enChapter = RegExp(
     r'^(?:chapter|ch\.?|part)\s*([0-9]{1,4})(?:[\s:：.\-—]+(.*))?$',
     caseSensitive: false,
   );
   static final RegExp _specialChapter =
       RegExp(r'^(序章|序言|序|楔子|引子|终章|尾声|后记|番外|外传)(?:[\s　:：、.．\-—]+(.*))?$');
-  static final RegExp _numberedItem = RegExp(r'^([0-9]{1,4})[.、．)）]\s+(.{1,60})$');
-  static final RegExp _volume = RegExp(
-    r'^(?:第\s*[0-9零〇一二两三四五六七八九十百千]{1,6}\s*[卷部篇]|卷[一二三四五六七八九十]|上部|中部|下部|上卷|中卷|下卷)',
-  );
+  static final RegExp _numberedItem =
+      RegExp(r'^([0-9]{1,4})[.、．)）]\s+(.{1,60})$');
   static final RegExp _tableSeparator = RegExp(r'^:?-{2,}:?$');
   static const List<String> _defaultHeaderCells = [
     '章',
@@ -228,7 +222,7 @@ abstract final class OutlineParser {
       }
 
       // 「第一卷」这类卷标题：不建章节，也不当正文
-      if (_volume.hasMatch(_stripHeading(trimmed))) {
+      if (volumeHeadingPattern.hasMatch(_stripHeading(trimmed))) {
         lastField = null;
         continue;
       }
@@ -256,7 +250,10 @@ abstract final class OutlineParser {
       }
 
       // 缩进的行跟着上一个字段走；否则进笔记
-      final indented = line.isNotEmpty && (line.startsWith(' ') || line.startsWith('\t') || line.startsWith('　'));
+      final indented = line.isNotEmpty &&
+          (line.startsWith(' ') ||
+              line.startsWith('\t') ||
+              line.startsWith('　'));
       if (lastField != null && indented) {
         current.append(lastField, trimmed);
       } else {
@@ -275,7 +272,8 @@ abstract final class OutlineParser {
 
     final chapters = builders
         .map((b) => b.build())
-        .where((d) => d.title.trim().isNotEmpty || d.number != null || d.hasContent)
+        .where((d) =>
+            d.title.trim().isNotEmpty || d.number != null || d.hasContent)
         .toList();
 
     return OutlineParseResult(
@@ -299,12 +297,12 @@ abstract final class OutlineParser {
     if (text.isEmpty) return null;
 
     // 卷/部/篇、Part：不是章节
-    if (_volume.hasMatch(text)) return null;
+    if (volumeHeadingPattern.hasMatch(text)) return null;
 
-    final cn = _cnChapter.firstMatch(text);
+    final cn = chapterHeadingPattern.firstMatch(text);
     if (cn != null) {
       final rawNumber = cn.group(1)!;
-      final number = int.tryParse(rawNumber) ?? chineseToInt(rawNumber);
+      final number = chapterNumberFromText(rawNumber);
       if (number != null && number > 0) {
         return _Heading(number: number, title: (cn.group(2) ?? '').trim());
       }
@@ -354,10 +352,8 @@ abstract final class OutlineParser {
     return _FieldLine(field, match.group(2)!.trim());
   }
 
-  static String _normalizeKey(String raw) => raw
-      .toLowerCase()
-      .replaceAll(RegExp(r'[\s\u3000（）()\[\]【】]'), '')
-      .trim();
+  static String _normalizeKey(String raw) =>
+      raw.toLowerCase().replaceAll(RegExp(r'[\s\u3000（）()\[\]【】]'), '').trim();
 
   // ── 表格 ─────────────────────────────────────────────────
 
@@ -384,7 +380,8 @@ abstract final class OutlineParser {
       }
     }
     // 没表头时按固定列序理解（Word 里画的大纲表通常没有表头行）
-    final headerCells = hasHeader ? _splitRow(rows[headerIndex]) : _defaultHeaderCells;
+    final headerCells =
+        hasHeader ? _splitRow(rows[headerIndex]) : _defaultHeaderCells;
     final header = headerCells.map(_columnKind).toList();
 
     final drafts = <OutlineChapterDraft>[];
@@ -441,7 +438,9 @@ abstract final class OutlineParser {
   /// 否则整张没有表头的表会把自己的第一行数据当成表头吃掉。
   static bool _isHeaderCell(String cell) {
     final kind = _columnKind(cell);
-    return kind == _Column.number || kind == _Column.title || kind == _Column.field;
+    return kind == _Column.number ||
+        kind == _Column.title ||
+        kind == _Column.field;
   }
 
   static List<String> _splitRow(String line) {
@@ -454,7 +453,18 @@ abstract final class OutlineParser {
   static _Column? _columnKind(String cell) {
     final key = _normalizeKey(cell);
     if (key.isEmpty) return null;
-    const numberKeys = {'章', '章号', '序号', '章节', '章节号', 'chapter', 'no', 'no.', 'number', '#'};
+    const numberKeys = {
+      '章',
+      '章号',
+      '序号',
+      '章节',
+      '章节号',
+      'chapter',
+      'no',
+      'no.',
+      'number',
+      '#'
+    };
     const titleKeys = {'标题', '章名', '章标题', '名称', '题目', 'title', 'name'};
     if (numberKeys.contains(key)) return _Column.number;
     if (titleKeys.contains(key)) return _Column.title;
@@ -463,9 +473,9 @@ abstract final class OutlineParser {
   }
 
   static int? _parseNumberCell(String value) {
-    final cn = _cnChapter.firstMatch(value);
+    final cn = chapterHeadingPattern.firstMatch(value);
     if (cn != null) {
-      return int.tryParse(cn.group(1)!) ?? chineseToInt(cn.group(1)!);
+      return chapterNumberFromText(cn.group(1)!);
     }
     final digits = RegExp(r'^[0-9]{1,4}$').firstMatch(value.trim());
     if (digits != null) return int.tryParse(value.trim());
@@ -477,11 +487,13 @@ abstract final class OutlineParser {
     if (match == null) return 0;
     final value = double.tryParse(match.group(1)!) ?? 0;
     final unit = match.group(2) ?? '';
-    if (unit == 'k' || unit == 'K' || unit == '千') return (value * 1000).round();
+    if (unit == 'k' || unit == 'K' || unit == '千')
+      return (value * 1000).round();
     return value.round();
   }
 
-  static String _short(String text) => text.length <= 16 ? text : '${text.substring(0, 16)}…';
+  static String _short(String text) =>
+      text.length <= 16 ? text : '${text.substring(0, 16)}…';
 }
 
 enum _Field { goal, conflict, hook, payoff, pov, budget, summary, note }
@@ -587,7 +599,8 @@ class _Builder {
     if (match == null) return 0;
     final value = double.tryParse(match.group(1)!) ?? 0;
     final unit = match.group(2) ?? '';
-    if (unit == 'k' || unit == 'K' || unit == '千') return (value * 1000).round();
+    if (unit == 'k' || unit == 'K' || unit == '千')
+      return (value * 1000).round();
     return value.round();
   }
 

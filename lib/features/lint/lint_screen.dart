@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 import '../../domain/lint/lint_engine.dart';
 import '../../providers.dart';
 import '../ai/review_panel.dart';

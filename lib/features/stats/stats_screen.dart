@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
+import '../../app/repository.dart';
 import '../../providers.dart';
 
 // ───────────────────────────── 纯逻辑（可直接单测） ─────────────────────────────
@@ -44,7 +46,7 @@ class HeatCell {
   final DateTime? day;
 }
 
-/// `yyyy-MM-dd`，与 [AppDatabase.dayKey] 保持一致。
+/// `yyyy-MM-dd`，与 [WorkspaceRepository.dayKey] 保持一致。
 String dayKeyOf(DateTime at) => '${at.year.toString().padLeft(4, '0')}-'
     '${at.month.toString().padLeft(2, '0')}-'
     '${at.day.toString().padLeft(2, '0')}';
@@ -550,7 +552,7 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
       builder: (context) => _DailyGoalDialog(initial: current),
     );
     if (value == null || !mounted) return;
-    await ref.read(databaseProvider).setDailyGoal(widget.projectId, value);
+    await ref.read(repositoryProvider).setDailyGoal(widget.projectId, value);
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('日目标已更新')));

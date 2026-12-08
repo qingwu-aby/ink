@@ -4,7 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../providers.dart';
 
 /// 单章章纲编辑面板：目标 / 冲突 / 钩子 / 爽点 / 视角 / 字数预算 / 概要。
@@ -86,7 +87,7 @@ class _OutlineEditorSheetState extends ConsumerState<OutlineEditorSheet> {
 
   Future<void> _save() async {
     setState(() => _busy = true);
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     await db.saveOutline(
       projectId: widget.projectId,
       chapterId: _card.chapterId,
@@ -123,7 +124,7 @@ class _OutlineEditorSheetState extends ConsumerState<OutlineEditorSheet> {
     );
     if (confirmed != true) return;
     setState(() => _busy = true);
-    await ref.read(databaseProvider).deleteOutline(_card.chapterId);
+    await ref.read(repositoryProvider).deleteOutline(_card.chapterId);
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }
@@ -149,7 +150,9 @@ class _OutlineEditorSheetState extends ConsumerState<OutlineEditorSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        _card.title.isEmpty ? '第 ${_card.index} 章' : _card.title,
+                        _card.title.isEmpty
+                            ? '第 ${_card.index} 章'
+                            : _card.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: context.texts.titleLarge,
@@ -265,7 +268,8 @@ class _OutlineEditorSheetState extends ConsumerState<OutlineEditorSheet> {
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+                    onPressed:
+                        _busy ? null : () => Navigator.of(context).pop(false),
                     child: const Text('取消'),
                   ),
                 ),

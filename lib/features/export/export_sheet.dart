@@ -6,9 +6,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 import '../../domain/export/export_service.dart';
-import '../../features/graph/graph_image.dart';
+import '../../features/shared/graph_image.dart';
 import '../../providers.dart';
 
 Future<void> showExportSheet(BuildContext context, {required int projectId}) {

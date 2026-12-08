@@ -4,7 +4,7 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kedao/data/db/app_database.dart';
-import 'package:kedao/data/settings/ai_settings_store.dart';
+import 'package:kedao/app/settings/ai_settings_store.dart';
 import 'package:kedao/domain/llm/llm_client.dart';
 
 LlmConfig cfg(LlmApi api, {String model = 'x'}) => LlmConfig(
@@ -31,12 +31,15 @@ void main() {
 
     test('messages → 自动换成 anthropic 路径', () {
       final uri = LlmWire.uri(cfg(LlmApi.messages));
-      expect(uri.toString(), 'https://opencode.ai/inference/anthropic/v1/messages');
-      expect(LlmWire.headers(cfg(LlmApi.messages))['anthropic-version'], isNotNull);
+      expect(uri.toString(),
+          'https://opencode.ai/inference/anthropic/v1/messages');
+      expect(LlmWire.headers(cfg(LlmApi.messages))['anthropic-version'],
+          isNotNull);
     });
 
     test('generate-content → google 路径，模型名进 URI', () {
-      final uri = LlmWire.uri(cfg(LlmApi.generateContent, model: 'gemini-4-argon'));
+      final uri =
+          LlmWire.uri(cfg(LlmApi.generateContent, model: 'gemini-4-argon'));
       expect(uri.toString(),
           'https://opencode.ai/inference/google/v1beta/models/gemini-4-argon:generateContent');
     });
@@ -45,13 +48,15 @@ void main() {
       final config = cfg(LlmApi.messages).copyWith(
         apiBaseUrl: 'https://proxy.example/anthropic/v1',
       );
-      expect(LlmWire.uri(config).toString(), 'https://proxy.example/anthropic/v1/messages');
+      expect(LlmWire.uri(config).toString(),
+          'https://proxy.example/anthropic/v1/messages');
     });
   });
 
   group('路由头', () {
     test('Go 网关带 x-opencode-session', () {
-      final headers = LlmWire.headers(cfg(LlmApi.chat).copyWith(sessionId: 'ses-1'));
+      final headers =
+          LlmWire.headers(cfg(LlmApi.chat).copyWith(sessionId: 'ses-1'));
       expect(headers['x-opencode-session'], 'ses-1');
     });
 
@@ -69,28 +74,31 @@ void main() {
 
   group('请求体', () {
     test('chat 带 response_format', () {
-      final body = jsonDecode(LlmWire.body(config: cfg(LlmApi.chat), system: 'S', user: 'U'));
+      final body = jsonDecode(
+          LlmWire.body(config: cfg(LlmApi.chat), system: 'S', user: 'U'));
       expect(body['messages'][0]['role'], 'system');
       expect(body['response_format']['type'], 'json_object');
     });
 
     test('responses 用 instructions + input', () {
-      final body = jsonDecode(LlmWire.body(config: cfg(LlmApi.responses), system: 'S', user: 'U'));
+      final body = jsonDecode(
+          LlmWire.body(config: cfg(LlmApi.responses), system: 'S', user: 'U'));
       expect(body['instructions'], 'S');
       expect(body['input'][0]['content'][0]['type'], 'input_text');
       expect(body.containsKey('messages'), isFalse);
     });
 
     test('messages 用 system + max_tokens（必填）', () {
-      final body = jsonDecode(LlmWire.body(config: cfg(LlmApi.messages), system: 'S', user: 'U'));
+      final body = jsonDecode(
+          LlmWire.body(config: cfg(LlmApi.messages), system: 'S', user: 'U'));
       expect(body['system'], 'S');
       expect(body['max_tokens'], greaterThan(0));
       expect(body['messages'][0]['content'], 'U');
     });
 
     test('generate-content 用 contents + systemInstruction', () {
-      final body =
-          jsonDecode(LlmWire.body(config: cfg(LlmApi.generateContent), system: 'S', user: 'U'));
+      final body = jsonDecode(LlmWire.body(
+          config: cfg(LlmApi.generateContent), system: 'S', user: 'U'));
       expect(body['systemInstruction']['parts'][0]['text'], 'S');
       expect(body['contents'][0]['parts'][0]['text'], 'U');
       expect(body['generationConfig']['maxOutputTokens'], greaterThan(0));
@@ -101,7 +109,9 @@ void main() {
     test('chat', () {
       final text = LlmWire.text(cfg(LlmApi.chat), {
         'choices': [
-          {'message': {'content': '{"a":1}'}}
+          {
+            'message': {'content': '{"a":1}'}
+          }
         ]
       });
       expect(text, '{"a":1}');
@@ -179,11 +189,13 @@ void main() {
       final catalog = preset.parseCatalog(body);
       expect(catalog.length, 4);
       expect(catalog['m-resp']!['api'], 'responses');
-      expect(catalog['m-msg']!['baseUrl'], 'https://opencode.ai/inference/go/anthropic/v1');
+      expect(catalog['m-msg']!['baseUrl'],
+          'https://opencode.ai/inference/go/anthropic/v1');
       expect(catalog.containsKey('no-api'), isFalse);
 
       final models = preset.parseModels(body);
-      expect(models.map((m) => m.api), containsAll(['responses', 'messages', 'generate-content']));
+      expect(models.map((m) => m.api),
+          containsAll(['responses', 'messages', 'generate-content']));
     });
 
     test('存了目录后，手填的模型也能认出协议族', () async {
@@ -199,7 +211,8 @@ void main() {
         apiKey: 'k',
       ));
       expect(resolved.modelApi, LlmApi.messages);
-      expect(resolved.apiBaseUrl, 'https://opencode.ai/inference/go/anthropic/v1');
+      expect(
+          resolved.apiBaseUrl, 'https://opencode.ai/inference/go/anthropic/v1');
 
       // 目录里没有的模型：退回 chat，不炸
       final unknown = await store.resolve(LlmConfig(

@@ -1,3 +1,4 @@
+import '../../core/utils/chapter_patterns.dart';
 import '../../core/utils/text_utils.dart';
 import 'outline_parser.dart';
 
@@ -64,13 +65,16 @@ class VolumeOutlineDraft {
   /// 境界跃迁，例：蕴灵 → 铭印
   final String realmSpan;
 
-  bool get hasExpectedChapters => expectedChaptersMin > 0 || expectedChaptersMax > 0;
+  bool get hasExpectedChapters =>
+      expectedChaptersMin > 0 || expectedChaptersMax > 0;
 
   /// 占位章数量：区间中点；没写区间就是 0（不猜）。
   int get placeholderCount {
     if (!hasExpectedChapters) return 0;
-    final min = expectedChaptersMin > 0 ? expectedChaptersMin : expectedChaptersMax;
-    final max = expectedChaptersMax > 0 ? expectedChaptersMax : expectedChaptersMin;
+    final min =
+        expectedChaptersMin > 0 ? expectedChaptersMin : expectedChaptersMax;
+    final max =
+        expectedChaptersMax > 0 ? expectedChaptersMax : expectedChaptersMin;
     final mid = ((min + max) / 2).round();
     return mid.clamp(0, 200);
   }
@@ -127,7 +131,8 @@ class BookOutlineParseResult {
       plan.isEmpty && volumes.isEmpty && entities.isEmpty && chapters.isEmpty;
 
   /// 是不是「书级」文档（有总纲/卷/实体）；没有就退回按章导入。
-  bool get hasBookLevel => !plan.isEmpty || volumes.isNotEmpty || entities.isNotEmpty;
+  bool get hasBookLevel =>
+      !plan.isEmpty || volumes.isNotEmpty || entities.isNotEmpty;
 
   /// 打开「占位章节」开关时一共会建多少章。
   int get placeholderChapterTotal =>
@@ -240,15 +245,15 @@ abstract final class BookOutlineParser {
 
     for (final block in blocks) {
       // ---- 模块 / 大节标题 ----
-      final moduleMatch =
-          RegExp(r'^模块([一二三四五六七八九十])[：:]').firstMatch(block);
+      final moduleMatch = RegExp(r'^模块([一二三四五六七八九十])[：:]').firstMatch(block);
       if (moduleMatch != null) {
         flushVolume();
         section = '';
         continue;
       }
 
-      final sectionMatch = RegExp(r'^([一二三四五六七八九十]+)、\s*(.+)').firstMatch(block);
+      final sectionMatch =
+          RegExp(r'^([一二三四五六七八九十]+)、\s*(.+)').firstMatch(block);
       if (sectionMatch != null) {
         flushVolume();
         section = _sectionKey(sectionMatch.group(2)!);
@@ -281,7 +286,8 @@ abstract final class BookOutlineParser {
 
       // ---- 卷内内容 ----
       if (current != null) {
-        final labelMatch = RegExp(r'^●\s*([^：:]{1,24})[：:]\s*([\s\S]*)$').firstMatch(block);
+        final labelMatch =
+            RegExp(r'^●\s*([^：:]{1,24})[：:]\s*([\s\S]*)$').firstMatch(block);
         if (labelMatch != null) {
           final label = _labelBase(labelMatch.group(1)!);
           final body = labelMatch.group(2)!.trim();
@@ -303,7 +309,8 @@ abstract final class BookOutlineParser {
           continue;
         }
         if (block.startsWith('●')) {
-          current!.summaryParts.add(_cap(block.replaceFirst('●', '').trim(), _maxBody));
+          current!.summaryParts
+              .add(_cap(block.replaceFirst('●', '').trim(), _maxBody));
           continue;
         }
         // 卷小节的散文（PDF 换行拼回来的整段）
@@ -329,8 +336,7 @@ abstract final class BookOutlineParser {
       }
 
       // ---- 官修七境行：`一境：蕴灵 底层劳力。…` ----
-      if (section == '修炼' &&
-          RegExp(r'^[一二三四五六七八九十]+境[：:]').hasMatch(block)) {
+      if (section == '修炼' && cnRealmHeadingPattern.hasMatch(block)) {
         final realmRow =
             RegExp(r'^([一二三四五六七八九十]+境)[：:]\s*([\u4e00-\u9fff]{2,4})')
                 .firstMatch(block);
@@ -350,7 +356,8 @@ abstract final class BookOutlineParser {
       if ((section == '地理' || section == '天地格局') &&
           !block.startsWith('●') &&
           !block.startsWith('【')) {
-        final geoRow = RegExp(r'^([\u4e00-\u9fff]{2,14})（[^）]*）').firstMatch(block);
+        final geoRow =
+            RegExp(r'^([\u4e00-\u9fff]{2,14})（[^）]*）').firstMatch(block);
         if (geoRow != null) {
           addEntity(geoRow.group(1)!,
               kind: 'location', summary: _cap(block, 300), importance: 4);
@@ -374,7 +381,9 @@ abstract final class BookOutlineParser {
       // ---- 顶部大节里的 bullet：人物/势力/地点/设定 ----
       if (block.startsWith('●')) {
         // 主角小节里的「人设底色」「三段式心境」片段：并进顾识的简介，不单列实体
-        if (section == '主角' && protagonistName != null && !block.contains('【')) {
+        if (section == '主角' &&
+            protagonistName != null &&
+            !block.contains('【')) {
           final body = block.replaceFirst(RegExp(r'^●\s*'), '').trim();
           if (body.contains('心境') || body.contains('人设')) {
             protagonistParts.add(_cap(body, 400));
@@ -566,10 +575,10 @@ abstract final class BookOutlineParser {
     if (line.startsWith('●')) return true;
     if (line.startsWith('【')) return true;
     if (RegExp(r'^\d{1,2}[.、．]').hasMatch(line)) return true;
-    if (RegExp(r'^第[一二三四五六七八九十百零〇\d]+[卷章节]').hasMatch(line)) return true;
+    if (cnVolumeOrChapterProbePattern.hasMatch(line)) return true;
     if (RegExp(r'^卷[一二三四五六七八九十百零〇\d]+\s*[：:《]').hasMatch(line)) return true;
     if (RegExp(r'^卷[一二三四五六七八九十百零〇\d]+\s').hasMatch(line)) return true;
-    if (RegExp(r'^[一二三四五六七八九十]+境[：:]').hasMatch(line)) return true;
+    if (cnRealmHeadingPattern.hasMatch(line)) return true;
     // 地理板块的表格行：`白骨盐沼与浮萍船城（卷二—卷三主舞台` 这类断行
     if (RegExp(r'（[^）]*(主舞台|底层起点|支线|高阶泽)').hasMatch(line)) return true;
     if (line.startsWith('叙事总引擎')) return true;
@@ -626,23 +635,23 @@ abstract final class BookOutlineParser {
       if (parts.length > 1) {
         realm = parts.sublist(1).join('|').trim();
         // 「约25—30章 | 蕴灵 → 铭印」→ 取箭头两侧；「归衡巅峰」原样保留
-        final arrow =
-            RegExp(r'([\u4e00-\u9fff]{2,6})\s*(?:→|->|—>)\s*([\u4e00-\u9fff]{2,6})')
-                .firstMatch(realm);
+        final arrow = RegExp(
+                r'([\u4e00-\u9fff]{2,6})\s*(?:→|->|—>)\s*([\u4e00-\u9fff]{2,6})')
+            .firstMatch(realm);
         if (arrow != null) {
           realm = '${arrow.group(1)} → ${arrow.group(2)}';
         }
       }
     }
-    return _VolumeAcc(index: index, title: title, min: min, max: max, realm: realm);
+    return _VolumeAcc(
+        index: index, title: title, min: min, max: max, realm: realm);
   }
 
   static _TableVolumeInfo? _parseVolumeTableRow(String block) {
     // PDF 抽出来的卷表行可能写成「卷一 《沉渊暗渡》 舞台 风味 境界 身份」，
     // 单元格之间不一定有分隔符；只认卷名，能切出 2+ 空格列时再补风味/身份。
-    final match =
-        RegExp(r'^卷\s*([一二三四五六七八九十百零〇\d]+)\s*《([^》]+)》\s*(.*)$')
-            .firstMatch(block);
+    final match = RegExp(r'^卷\s*([一二三四五六七八九十百零〇\d]+)\s*《([^》]+)》\s*(.*)$')
+        .firstMatch(block);
     if (match == null) return null;
     final index = _cn(match.group(1)!);
     if (index == null || index <= 0) return null;
@@ -683,7 +692,8 @@ abstract final class BookOutlineParser {
   // 实体
   // ---------------------------------------------------------------------------
 
-  static _ParsedEntity? _parseBulletEntity(String block, {required String section}) {
+  static _ParsedEntity? _parseBulletEntity(String block,
+      {required String section}) {
     var body = block.replaceFirst(RegExp(r'^●\s*'), '').trim();
     if (body.isEmpty) return null;
     // 去掉「1.」这类序号
@@ -720,9 +730,11 @@ abstract final class BookOutlineParser {
   }
 
   /// `【借】· 柳三娘 浮萍船城…` / `【曲三江】（…）：…` / `【藏私】：…`
-  static _ParsedEntity? _parseBracketRow(String block, {required String section}) {
-    final match = RegExp(r'^【([^】]{1,16})】(?:·\s*([\u4e00-\u9fff·]{2,16}))?(.*)$')
-        .firstMatch(block);
+  static _ParsedEntity? _parseBracketRow(String block,
+      {required String section}) {
+    final match =
+        RegExp(r'^【([^】]{1,16})】(?:·\s*([\u4e00-\u9fff·]{2,16}))?(.*)$')
+            .firstMatch(block);
     if (match == null) return null;
     final code = match.group(1)!.trim();
     var name = (match.group(2) ?? '').trim();
@@ -751,14 +763,14 @@ abstract final class BookOutlineParser {
       kind: kind,
       aliases: aliases,
       summary: _cap(summary.isEmpty ? block : summary, 400),
-      importance: kind == 'concept' ? 3 : _guessImportance(block, section, name: name),
+      importance:
+          kind == 'concept' ? 3 : _guessImportance(block, section, name: name),
     );
   }
 
   static String _kindFor(String name, String desc, String section) {
     // 机制/规则/关系类名称优先判为概念（「派系撕裂与博弈」「利益链条」等）
-    if (RegExp(r'(博弈|链条|机制|铁律|法则|规则|边界|代表|归口|活路|体系|流程|契约|代价)')
-        .hasMatch(name)) {
+    if (RegExp(r'(博弈|链条|机制|铁律|法则|规则|边界|代表|归口|活路|体系|流程|契约|代价)').hasMatch(name)) {
       return 'concept';
     }
     switch (section) {
@@ -809,7 +821,8 @@ abstract final class BookOutlineParser {
     return 3;
   }
 
-  static List<EntityOutlineDraft> _dedupeEntities(List<EntityOutlineDraft> input) {
+  static List<EntityOutlineDraft> _dedupeEntities(
+      List<EntityOutlineDraft> input) {
     final byName = <String, EntityOutlineDraft>{};
     for (final entity in input) {
       final key = entity.name.trim();
@@ -818,8 +831,8 @@ abstract final class BookOutlineParser {
       // 描述以标点开头：表格串行时切出来的残片，丢弃
       if (RegExp(r'^[；;、，,。.·—\-]').hasMatch(entity.summary)) continue;
       // 描述只剩标点（表格串行时常见）的实体直接丢弃
-      final meaningful = entity.summary
-          .replaceAll(RegExp(r'[\s。，、；：:！？!?…—\-（）()「」『』]'), '');
+      final meaningful =
+          entity.summary.replaceAll(RegExp(r'[\s。，、；：:！？!?…—\-（）()「」『』]'), '');
       if (meaningful.length < 2 && entity.aliases.isEmpty) continue;
       final existing = byName[key];
       if (existing == null) {
@@ -874,7 +887,9 @@ abstract final class BookOutlineParser {
 
   static String _cleanName(String raw) {
     var name = raw.trim();
-    name = name.replaceAll(RegExp(r'^[【\[《]'), '').replaceAll(RegExp(r'[】\]》]$'), '');
+    name = name
+        .replaceAll(RegExp(r'^[【\[《]'), '')
+        .replaceAll(RegExp(r'[】\]》]$'), '');
     name = name.replaceFirst(RegExp(r'^\d{1,2}[.、．]\s*'), '');
     name = name.replaceFirst(RegExp(r'^[·•\-\s]+'), '');
     name = name.replaceAll(RegExp(r'\s+'), '');
@@ -882,8 +897,7 @@ abstract final class BookOutlineParser {
     return name.trim();
   }
 
-  static int? _cn(String raw) =>
-      int.tryParse(raw) ?? chineseToInt(raw);
+  static int? _cn(String raw) => int.tryParse(raw) ?? chineseToInt(raw);
 
   static String _cap(String text, int max) {
     final flat = text.replaceAll(RegExp(r'[ \t]+'), ' ').trim();
@@ -891,8 +905,7 @@ abstract final class BookOutlineParser {
     return '${flat.substring(0, max)}…';
   }
 
-  static final _factionSuffix =
-      RegExp(r'(宗|监|阁|帮|门|教|会|盟|斋|局|队|府|堂|殿|司|营|城)$');
+  static final _factionSuffix = RegExp(r'(宗|监|阁|帮|门|教|会|盟|斋|局|队|府|堂|殿|司|营|城)$');
   static final _locationSuffix =
       RegExp(r'(泽|原|沼|带|山|谷|渡|关|川|域|骸|雾|宫|塔|楼|岛|海|矿|荒|洲|陵|窟)$');
 

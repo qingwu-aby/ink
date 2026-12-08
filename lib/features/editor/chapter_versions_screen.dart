@@ -4,7 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/palette.dart';
 import '../../core/utils/text_utils.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/text/entity_matcher.dart';
 import '../../providers.dart';
 import 'chapter_ux_helpers.dart';
@@ -96,7 +97,7 @@ class _ChapterVersionsScreenState extends ConsumerState<ChapterVersionsScreen> {
       return;
     }
     setState(() => _busy = true);
-    await ref.read(databaseProvider).recordChapterVersion(
+    await ref.read(repositoryProvider).recordChapterVersion(
           chapterId: chapter.id,
           projectId: widget.projectId,
           body: body,
@@ -134,7 +135,7 @@ class _ChapterVersionsScreenState extends ConsumerState<ChapterVersionsScreen> {
     if (ok != true || !mounted) return;
 
     setState(() => _busy = true);
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     final body = version.body;
     // 先给当前正文留底，再覆盖
     await db.recordChapterVersion(
@@ -183,7 +184,7 @@ class _ChapterVersionsScreenState extends ConsumerState<ChapterVersionsScreen> {
       ),
     );
     if (ok != true) return;
-    await ref.read(databaseProvider).deleteVersion(version.id);
+    await ref.read(repositoryProvider).deleteVersion(version.id);
     if (mounted) _toast('已删掉那个版本');
   }
 

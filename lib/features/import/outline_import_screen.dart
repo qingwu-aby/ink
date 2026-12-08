@@ -9,7 +9,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/outline/book_outline_import.dart';
 import '../../domain/outline/book_outline_parser.dart';
 import '../../domain/outline/docx_text.dart';
@@ -29,7 +30,8 @@ class OutlineImportScreen extends ConsumerStatefulWidget {
   final int projectId;
 
   @override
-  ConsumerState<OutlineImportScreen> createState() => _OutlineImportScreenState();
+  ConsumerState<OutlineImportScreen> createState() =>
+      _OutlineImportScreenState();
 }
 
 class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
@@ -68,29 +70,34 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
   }
 
   Future<void> _loadChapters() async {
-    final chapters = await ref.read(databaseProvider).chaptersOf(widget.projectId);
+    final chapters =
+        await ref.read(repositoryProvider).chaptersOf(widget.projectId);
     if (!mounted) return;
     setState(() => _chapters = chapters);
     final parsed = _parsed;
     if (parsed != null) {
-      setState(() => _chapterPlan = planOutlineImport(chapters: chapters, parsed: parsed));
+      final plan = await ref.read(repositoryProvider).planChapterImport(
+            projectId: widget.projectId,
+            parsed: parsed,
+          );
+      if (!mounted) return;
+      setState(() => _chapterPlan = plan);
     }
   }
 
   Future<void> _loadPlaceholderSetting() async {
     final enabled =
-        await readPlaceholderChaptersSetting(ref.read(databaseProvider));
+        await ref.read(repositoryProvider).readPlaceholderChapters();
     if (!mounted) return;
     setState(() => _placeholders = enabled);
   }
 
   Future<void> _accept(String text, String label) async {
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     // 解析放后台 isolate：整本总纲几万字，大文档不能在 UI 线程上卡几秒。
     final parsed = await compute(_parseChapters, text);
     final book = await compute(_parseBook, text);
-    final bookPlan = await planBookOutlineImport(
-      db,
+    final bookPlan = await db.planBookImport(
       projectId: widget.projectId,
       result: book,
       importEntities: _importEntities,
@@ -116,7 +123,8 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
       final name = file.name;
       final bytes = await file.readAsBytes();
 
-      if (name.toLowerCase().endsWith('.docx') || DocxText.looksLikeDocx(bytes)) {
+      if (name.toLowerCase().endsWith('.docx') ||
+          DocxText.looksLikeDocx(bytes)) {
         final text = DocxText.extract(bytes);
         if (!mounted) return;
         if (text == null || text.trim().isEmpty) {
@@ -178,13 +186,12 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
   }
 
   Future<void> _apply() async {
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     setState(() => _busy = true);
     try {
       if (_isBookMode) {
         final plan = _bookPlan!;
-        final outcome = await applyBookOutlineImport(
-          db,
+        final outcome = await db.applyBookImport(
           projectId: widget.projectId,
           plan: plan,
           mode: _mode,
@@ -201,8 +208,7 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
 
       final plan = _chapterPlan;
       if (plan == null || plan.isEmpty) return;
-      final outcome = await applyOutlineImport(
-        db,
+      final outcome = await db.applyChapterImport(
         projectId: widget.projectId,
         plan: plan,
         mode: _mode,
@@ -227,7 +233,8 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
   }
 
   void _snack(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -260,7 +267,8 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
         children: [
           SectionCard(
             title: '从哪来',
-            subtitle: '支持章纲（第N章）和书级总纲（总纲 + 卷表 + 群像）；解析会认出总纲/卷/实体，没有「第 N 章」时不会硬造章',
+            subtitle:
+                '支持章纲（第N章）和书级总纲（总纲 + 卷表 + 群像）；解析会认出总纲/卷/实体，没有「第 N 章」时不会硬造章',
             child: Wrap(
               spacing: 10,
               runSpacing: 8,
@@ -276,8 +284,10 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
                   label: const Text('选文件'),
                 ),
                 if (_sourceLabel != null)
-                  TagPill(label: _sourceLabel!, icon: Icons.description_outlined),
-                if (_isBookMode) const TagPill(label: '书级总纲', icon: Icons.menu_book_outlined),
+                  TagPill(
+                      label: _sourceLabel!, icon: Icons.description_outlined),
+                if (_isBookMode)
+                  const TagPill(label: '书级总纲', icon: Icons.menu_book_outlined),
               ],
             ),
           ),
@@ -361,7 +371,8 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final row in entityRows.take(60)) _EntityPreviewTile(row: row),
+              for (final row in entityRows.take(60))
+                _EntityPreviewTile(row: row),
               if (entityRows.length > 60)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
@@ -382,7 +393,8 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final row in plan.chapters.take(20)) _ChapterLine(draft: row),
+              for (final row in plan.chapters.take(20))
+                _ChapterLine(draft: row),
               if (plan.chapters.length > 20)
                 Text(
                   '还有 ${plan.chapters.length - 20} 章没展示',
@@ -527,10 +539,16 @@ class _BookSummaryCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(child: StatBlock(value: '${plan.volumeRows.length}', label: '卷')),
-              Expanded(child: StatBlock(value: '${plan.newVolumes}', label: '新卷')),
-              Expanded(child: StatBlock(value: '${plan.entityRows.length}', label: '实体')),
-              Expanded(child: StatBlock(value: '${plan.newEntities}', label: '新实体')),
+              Expanded(
+                  child: StatBlock(
+                      value: '${plan.volumeRows.length}', label: '卷')),
+              Expanded(
+                  child: StatBlock(value: '${plan.newVolumes}', label: '新卷')),
+              Expanded(
+                  child: StatBlock(
+                      value: '${plan.entityRows.length}', label: '实体')),
+              Expanded(
+                  child: StatBlock(value: '${plan.newEntities}', label: '新实体')),
               Expanded(
                 child: StatBlock(
                   value: plan.chapters.isEmpty
@@ -659,7 +677,8 @@ class _VolumePreviewTile extends StatelessWidget {
                 spacing: 6,
                 runSpacing: 4,
                 children: [
-                  if (range.isNotEmpty) TagPill(label: range, icon: Icons.numbers),
+                  if (range.isNotEmpty)
+                    TagPill(label: range, icon: Icons.numbers),
                   if (draft.realmSpan.isNotEmpty)
                     TagPill(label: draft.realmSpan, icon: Icons.trending_up),
                   for (final fill in row.fills)
@@ -784,10 +803,16 @@ class _ChapterSummaryCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(child: StatBlock(value: '${plan.rows.length}', label: '章节', unit: '条')),
-              Expanded(child: StatBlock(value: '${plan.matched}', label: '对上现有章节')),
-              Expanded(child: StatBlock(value: '${plan.newChapters}', label: '会新建')),
-              Expanded(child: StatBlock(value: '${plan.withDetails}', label: '带详细设定')),
+              Expanded(
+                  child: StatBlock(
+                      value: '${plan.rows.length}', label: '章节', unit: '条')),
+              Expanded(
+                  child: StatBlock(value: '${plan.matched}', label: '对上现有章节')),
+              Expanded(
+                  child: StatBlock(value: '${plan.newChapters}', label: '会新建')),
+              Expanded(
+                  child:
+                      StatBlock(value: '${plan.withDetails}', label: '带详细设定')),
             ],
           ),
           if (plan.preamble.trim().isNotEmpty) ...[
@@ -816,11 +841,16 @@ class _PreviewTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final draft = row.draft;
     final chips = <Widget>[
-      if (draft.goal.isNotEmpty) const TagPill(label: '目标', icon: Icons.flag_outlined),
-      if (draft.conflict.isNotEmpty) const TagPill(label: '冲突', icon: Icons.bolt_outlined),
-      if (draft.hook.isNotEmpty) const TagPill(label: '钩子', icon: Icons.anchor_outlined),
-      if (draft.payoff.isNotEmpty) const TagPill(label: '爽点', icon: Icons.local_fire_department_outlined),
-      if (draft.wordBudget > 0) TagPill(label: '${draft.wordBudget} 字', icon: Icons.speed_outlined),
+      if (draft.goal.isNotEmpty)
+        const TagPill(label: '目标', icon: Icons.flag_outlined),
+      if (draft.conflict.isNotEmpty)
+        const TagPill(label: '冲突', icon: Icons.bolt_outlined),
+      if (draft.hook.isNotEmpty)
+        const TagPill(label: '钩子', icon: Icons.anchor_outlined),
+      if (draft.payoff.isNotEmpty)
+        const TagPill(label: '爽点', icon: Icons.local_fire_department_outlined),
+      if (draft.wordBudget > 0)
+        TagPill(label: '${draft.wordBudget} 字', icon: Icons.speed_outlined),
     ];
 
     return Padding(

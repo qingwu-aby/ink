@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import '../../core/utils/ids.dart';
 import '../../data/db/app_database.dart';
-import '../../data/settings/sync_settings.dart';
+import '../../app/settings/sync_settings.dart';
 import 'github_client.dart';
 import 'library_codec.dart';
 import 'library_io.dart';
@@ -24,7 +24,8 @@ Future<SyncOutcome> runSync({
   }
   final parsed = GitHubClient.parseRepo(settings.repository);
   if (parsed == null) {
-    throw GitHubException(0, '仓库地址要写成 owner/repo 或 https://github.com/owner/repo');
+    throw GitHubException(
+        0, '仓库地址要写成 owner/repo 或 https://github.com/owner/repo');
   }
 
   final client = (clientFactory ??
@@ -104,7 +105,9 @@ Future<SyncOutcome> runSync({
     );
   }
 
-  if (local.projects.isEmpty && local.tombstones.isEmpty && remoteText != null) {
+  if (local.projects.isEmpty &&
+      local.tombstones.isEmpty &&
+      remoteText != null) {
     // 本地既没有书也没有墓碑、远端有 → 上面已经拉下来了，不需要再推
     final at = now ?? DateTime.now();
     await _saveMarks(db, local);
@@ -177,7 +180,9 @@ List<SyncConflict> _detectConflicts(
   LibraryBundle remote,
   Map<String, SyncMark> marks,
 ) {
-  final remoteById = {for (final project in remote.projects) project.syncId: project};
+  final remoteById = {
+    for (final project in remote.projects) project.syncId: project
+  };
   final conflicts = <SyncConflict>[];
   for (final project in local.projects) {
     final other = remoteById[project.syncId];
@@ -225,7 +230,9 @@ Future<void> _applyResolutions(
   List<SyncConflict> conflicts,
   Map<String, ConflictResolution> resolutions,
 ) async {
-  final remoteById = {for (final project in remote.projects) project.syncId: project};
+  final remoteById = {
+    for (final project in remote.projects) project.syncId: project
+  };
 
   for (final conflict in conflicts) {
     final choice = resolutions[conflict.syncId] ?? ConflictResolution.keepBoth;

@@ -1,4 +1,4 @@
-﻿import 'dart:math' as math;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 import '../../domain/graph/force_layout.dart';
 import '../../domain/graph/graph_builder.dart';
 import '../../domain/snapshot/snapshot_rules.dart';
@@ -19,7 +19,8 @@ import '../graph/graph_painter.dart';
 /// 布局只在整图上算一次，拖动章节只做「哪些点、哪些边已经出现」的过滤，
 /// 所以色带会随着章节生长，而节点不会乱跳。
 class SnapshotScreen extends ConsumerStatefulWidget {
-  const SnapshotScreen({super.key, required this.projectId, this.initialChapter});
+  const SnapshotScreen(
+      {super.key, required this.projectId, this.initialChapter});
 
   final int projectId;
   final int? initialChapter;
@@ -51,7 +52,8 @@ class _SnapshotScreenState extends ConsumerState<SnapshotScreen> {
     List<Mention> mentions,
     Map<int, int> counts,
   ) {
-    final signature = '${entities.length}|${relations.length}|${chapters.length}|${mentions.length}';
+    final signature =
+        '${entities.length}|${relations.length}|${chapters.length}|${mentions.length}';
     final chapterIndexById = {for (final c in chapters) c.id: c.index};
     final maxChapter = chapters.isEmpty
         ? 0
@@ -85,7 +87,8 @@ class _SnapshotScreenState extends ConsumerState<SnapshotScreen> {
 
     if (!_initialised) {
       _initialised = true;
-      _chapter = (widget.initialChapter ?? maxChapter).clamp(1, math.max(maxChapter, 1));
+      _chapter = (widget.initialChapter ?? maxChapter)
+          .clamp(1, math.max(maxChapter, 1));
     }
     _chapter = _chapter.clamp(1, math.max(maxChapter, 1));
     _fitIfNeeded();
@@ -100,7 +103,8 @@ class _SnapshotScreenState extends ConsumerState<SnapshotScreen> {
     final scaleX = (_lastSize.width - padding) / math.max(bounds.width, 1);
     final scaleY = (_lastSize.height - padding) / math.max(bounds.height, 1);
     _scale = math.min(scaleX, scaleY).clamp(0.12, 1.3);
-    _offset = Offset(_lastSize.width / 2, _lastSize.height / 2) - bounds.center * _scale;
+    _offset = Offset(_lastSize.width / 2, _lastSize.height / 2) -
+        bounds.center * _scale;
   }
 
   /// 可见子图：沿用整图算好的坐标，只挑出「这一刻已经存在」的点和边。
@@ -129,7 +133,8 @@ class _SnapshotScreenState extends ConsumerState<SnapshotScreen> {
       final relation = _edgeRelations[i];
       if (!activeIds.contains(relation.id)) continue;
 
-      edges.add(ForceEdge(a: indexOf[fromId]!, b: indexOf[toId]!, strength: edge.strength));
+      edges.add(ForceEdge(
+          a: indexOf[fromId]!, b: indexOf[toId]!, strength: edge.strength));
       kinds.add(relation.kind);
     }
 
@@ -147,11 +152,16 @@ class _SnapshotScreenState extends ConsumerState<SnapshotScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final chapters = ref.watch(chaptersProvider(widget.projectId)).value ?? const <Chapter>[];
-    final entities = ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
-    final relations = ref.watch(relationsProvider(widget.projectId)).value ?? const <Relation>[];
-    final mentions = ref.watch(mentionsProvider(widget.projectId)).value ?? const <Mention>[];
-    final counts = ref.watch(mentionCountsProvider(widget.projectId)).value ?? const <int, int>{};
+    final chapters = ref.watch(chaptersProvider(widget.projectId)).value ??
+        const <Chapter>[];
+    final entities =
+        ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
+    final relations = ref.watch(relationsProvider(widget.projectId)).value ??
+        const <Relation>[];
+    final mentions = ref.watch(mentionsProvider(widget.projectId)).value ??
+        const <Mention>[];
+    final counts = ref.watch(mentionCountsProvider(widget.projectId)).value ??
+        const <int, int>{};
 
     if (chapters.isEmpty) {
       return Scaffold(
@@ -166,7 +176,8 @@ class _SnapshotScreenState extends ConsumerState<SnapshotScreen> {
 
     _sync(entities, relations, chapters, mentions, counts);
 
-    final maxChapter = chapters.map((c) => c.index).reduce((a, b) => a > b ? a : b);
+    final maxChapter =
+        chapters.map((c) => c.index).reduce((a, b) => a > b ? a : b);
     Chapter? chapter;
     for (final candidate in chapters) {
       if (candidate.index == _chapter) {
@@ -224,8 +235,9 @@ class _SnapshotScreenState extends ConsumerState<SnapshotScreen> {
                   painter: GraphPainter(
                     layout: subset.layout,
                     entityById: entitiesThen,
-                    relationLabel: (index) =>
-                        index < subset.kinds.length ? subset.kinds[index] : 'other',
+                    relationLabel: (index) => index < subset.kinds.length
+                        ? subset.kinds[index]
+                        : 'other',
                     scale: _scale,
                     offset: _offset,
                     dark: Theme.of(context).brightness == Brightness.dark,
@@ -286,11 +298,14 @@ class _Header extends StatelessWidget {
                   style: context.texts.bodySmall,
                 ),
               ),
-              Text('$nodeCount 点 · $edgeCount 线', style: context.texts.labelSmall),
+              Text('$nodeCount 点 · $edgeCount 线',
+                  style: context.texts.labelSmall),
             ],
           ),
           Slider(
-            value: (chapter?.index ?? 1).toDouble().clamp(1, maxChapter.toDouble()),
+            value: (chapter?.index ?? 1)
+                .toDouble()
+                .clamp(1, maxChapter.toDouble()),
             min: 1,
             max: maxChapter.toDouble() < 1 ? 1 : maxChapter.toDouble(),
             divisions: maxChapter > 1 ? maxChapter - 1 : null,
@@ -334,7 +349,8 @@ class _DeltaPanel extends StatelessWidget {
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
           children: [
-            Text('本章变化', style: context.texts.labelMedium?.copyWith(letterSpacing: 1.2)),
+            Text('本章变化',
+                style: context.texts.labelMedium?.copyWith(letterSpacing: 1.2)),
             const SizedBox(height: 8),
             if (empty)
               Text('这一章没有新登场、没有新关系。', style: context.texts.bodySmall)
@@ -352,7 +368,8 @@ class _DeltaPanel extends StatelessWidget {
                   color: Theme.of(context).colorScheme.primary,
                   label: '关系开始',
                   text: started
-                      .map((r) => '${byId[r.fromId]?.name ?? '?'}→${byId[r.toId]?.name ?? '?'}'
+                      .map((r) =>
+                          '${byId[r.fromId]?.name ?? '?'}→${byId[r.toId]?.name ?? '?'}'
                           '（${RelationKind.parse(r.kind).label}）')
                       .join('、'),
                 ),
@@ -362,7 +379,8 @@ class _DeltaPanel extends StatelessWidget {
                   color: Mo.gold,
                   label: '关系结束',
                   text: ended
-                      .map((r) => '${byId[r.fromId]?.name ?? '?'}↔${byId[r.toId]?.name ?? '?'}')
+                      .map((r) =>
+                          '${byId[r.fromId]?.name ?? '?'}↔${byId[r.toId]?.name ?? '?'}')
                       .join('、'),
                 ),
               if (died.isNotEmpty)
@@ -406,11 +424,13 @@ class _DeltaRow extends StatelessWidget {
             width: 60,
             child: Text(
               label,
-              style: context.texts.labelSmall?.copyWith(color: color, fontSize: 10.5),
+              style: context.texts.labelSmall
+                  ?.copyWith(color: color, fontSize: 10.5),
             ),
           ),
           Expanded(
-            child: Text(text, style: context.texts.bodySmall?.copyWith(height: 1.55)),
+            child: Text(text,
+                style: context.texts.bodySmall?.copyWith(height: 1.55)),
           ),
         ],
       ),

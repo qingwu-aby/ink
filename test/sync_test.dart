@@ -9,7 +9,7 @@ import 'package:kedao/domain/sync/library_codec.dart';
 import 'package:kedao/domain/sync/library_io.dart';
 import 'package:kedao/domain/sync/github_client.dart';
 import 'package:kedao/domain/sync/sync_service.dart';
-import 'package:kedao/data/settings/sync_settings.dart';
+import 'package:kedao/app/settings/sync_settings.dart';
 
 /// 一个只实现 Git Data API 的假 GitHub，够验证真实的调用序列。
 class FakeGitHub {
@@ -61,10 +61,12 @@ class FakeGitHub {
 
     // GET /repos/o/r
     if (method == 'GET' && RegExp(r'^/repos/[^/]+/[^/]+$').hasMatch(path)) {
-      return send(200, {'full_name': 'o/r', 'default_branch': 'main', 'private': true});
+      return send(
+          200, {'full_name': 'o/r', 'default_branch': 'main', 'private': true});
     }
 
-    final refMatch = RegExp(r'^/repos/[^/]+/[^/]+/git/ref/heads/(.+)$').firstMatch(path);
+    final refMatch =
+        RegExp(r'^/repos/[^/]+/[^/]+/git/ref/heads/(.+)$').firstMatch(path);
     if (method == 'GET' && refMatch != null) {
       final branch = refMatch.group(1)!;
       final sha = _refs[branch];
@@ -80,7 +82,8 @@ class FakeGitHub {
       });
     }
 
-    final commitMatch = RegExp(r'^/repos/[^/]+/[^/]+/git/commits/([^/]+)$').firstMatch(path);
+    final commitMatch =
+        RegExp(r'^/repos/[^/]+/[^/]+/git/commits/([^/]+)$').firstMatch(path);
     if (method == 'GET' && commitMatch != null) {
       final data = _commits[commitMatch.group(1)!];
       if (data == null) return send(404, {'message': 'Not Found'});
@@ -101,7 +104,8 @@ class FakeGitHub {
       return send(201, {'sha': sha, 'message': json['message']});
     }
 
-    final treeMatch = RegExp(r'^/repos/[^/]+/[^/]+/git/trees/([^/]+)$').firstMatch(path);
+    final treeMatch =
+        RegExp(r'^/repos/[^/]+/[^/]+/git/trees/([^/]+)$').firstMatch(path);
     if (method == 'GET' && treeMatch != null) {
       final entries = _trees[treeMatch.group(1)!];
       if (entries == null) return send(404, {'message': 'Not Found'});
@@ -109,7 +113,12 @@ class FakeGitHub {
         'sha': treeMatch.group(1),
         'tree': [
           for (final entry in entries.entries)
-            {'path': entry.key, 'mode': '100644', 'type': 'blob', 'sha': entry.value},
+            {
+              'path': entry.key,
+              'mode': '100644',
+              'type': 'blob',
+              'sha': entry.value
+            },
         ],
       });
     }
@@ -135,7 +144,8 @@ class FakeGitHub {
       return send(201, {'sha': sha});
     }
 
-    final blobMatch = RegExp(r'^/repos/[^/]+/[^/]+/git/blobs/([^/]+)$').firstMatch(path);
+    final blobMatch =
+        RegExp(r'^/repos/[^/]+/[^/]+/git/blobs/([^/]+)$').firstMatch(path);
     if (method == 'GET' && blobMatch != null) {
       final text = _blobs[blobMatch.group(1)!];
       if (text == null) return send(404, {'message': 'Not Found'});
@@ -151,10 +161,14 @@ class FakeGitHub {
     if (method == 'POST' && path.endsWith('/git/refs')) {
       final ref = '${json['ref']}'; // refs/heads/main
       _refs[ref.split('/').last] = '${json['sha']}';
-      return send(201, {'ref': ref, 'object': {'sha': json['sha']}});
+      return send(201, {
+        'ref': ref,
+        'object': {'sha': json['sha']}
+      });
     }
 
-    final patchMatch = RegExp(r'^/repos/[^/]+/[^/]+/git/refs/heads/(.+)$').firstMatch(path);
+    final patchMatch =
+        RegExp(r'^/repos/[^/]+/[^/]+/git/refs/heads/(.+)$').firstMatch(path);
     if (method == 'PATCH' && patchMatch != null) {
       patchCalls++;
       if (failNextPatch) {
@@ -162,7 +176,9 @@ class FakeGitHub {
         return send(422, {'message': 'Update is not a fast forward'});
       }
       _refs[patchMatch.group(1)!] = '${json['sha']}';
-      return send(200, {'object': {'sha': json['sha']}});
+      return send(200, {
+        'object': {'sha': json['sha']}
+      });
     }
 
     send(404, {'message': 'no route: $method $path'});
@@ -201,11 +217,14 @@ Future<SyncOutcome> syncWith(
       ),
     );
 
-Future<AppDatabase> emptyDb() async => AppDatabase.forTesting(NativeDatabase.memory());
+Future<AppDatabase> emptyDb() async =>
+    AppDatabase.forTesting(NativeDatabase.memory());
 
 Future<void> seedBook(AppDatabase db, String title) async {
-  final projectId = await db.createProject(title: title, genre: '武侠', wordGoal: 10000);
-  final shen = await db.createEntity(projectId: projectId, name: '沈砚之', summary: '记话为生');
+  final projectId =
+      await db.createProject(title: title, genre: '武侠', wordGoal: 10000);
+  final shen =
+      await db.createEntity(projectId: projectId, name: '沈砚之', summary: '记话为生');
   final su = await db.createEntity(projectId: projectId, name: '苏鸢');
   await db.upsertRelation(
     projectId: projectId,
@@ -238,7 +257,12 @@ void main() {
             wordGoal: 120000,
             updatedAt: DateTime.utc(2026, 11, 16, 2),
             chapters: const [
-              ChapterBundle(index: 1, title: '洛水夜雨', body: '雨下了三日。', status: 'draft', note: ''),
+              ChapterBundle(
+                  index: 1,
+                  title: '洛水夜雨',
+                  body: '雨下了三日。',
+                  status: 'draft',
+                  note: ''),
             ],
             entities: const [
               EntityBundle(
@@ -263,7 +287,11 @@ void main() {
               ),
             ],
             foreshadows: const [
-              ForeshadowBundle(hook: '半页旧诏', plantedChapter: 1, resolvedChapter: null, note: ''),
+              ForeshadowBundle(
+                  hook: '半页旧诏',
+                  plantedChapter: 1,
+                  resolvedChapter: null,
+                  note: ''),
             ],
           ),
         ],
@@ -282,9 +310,11 @@ void main() {
     });
 
     test('拒绝别的格式与更高版本', () {
-      expect(() => LibraryBundle.decode('{"format":"other"}'), throwsFormatException);
+      expect(() => LibraryBundle.decode('{"format":"other"}'),
+          throwsFormatException);
       expect(
-        () => LibraryBundle.decode('{"format":"mopu.library","version":99,"projects":[]}'),
+        () => LibraryBundle.decode(
+            '{"format":"mopu.library","version":99,"projects":[]}'),
         throwsFormatException,
       );
     });
@@ -445,7 +475,8 @@ void main() {
       await seedBook(db, '听雨录');
       final local = await exportLibrary(db, deviceId: 'dev-a');
       final project = local.projects.first;
-      await db.purgeProject((await db.allProjects()).first.id, deviceId: 'dev-a');
+      await db.purgeProject((await db.allProjects()).first.id,
+          deviceId: 'dev-a');
 
       final stale = LibraryBundle(
         deviceId: 'dev-b',
@@ -475,18 +506,26 @@ void main() {
   });
 
   group('两边都改过', () {
-    Future<({AppDatabase a, AppDatabase b, SyncSettingsStore sa, SyncSettingsStore sb, FakeGitHub fake})>
-        pair() async {
+    Future<
+        ({
+          AppDatabase a,
+          AppDatabase b,
+          SyncSettingsStore sa,
+          SyncSettingsStore sb,
+          FakeGitHub fake
+        })> pair() async {
       final fake = await FakeGitHub.start();
       final a = await emptyDb();
       await seedBook(a, '听雨录');
       final sa = SyncSettingsStore(a);
-      await sa.save(const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
+      await sa.save(
+          const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
       await syncWith(a, sa, fake); // A 先推
 
       final b = await emptyDb();
       final sb = SyncSettingsStore(b);
-      await sb.save(const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
+      await sb.save(
+          const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
       await syncWith(b, sb, fake); // B 拉，建立水位
       // drift 存时间到秒，测试里连着改会撞在同一秒，这里错开一下
       await Future<void>.delayed(const Duration(milliseconds: 1100));
@@ -497,9 +536,11 @@ void main() {
       final env = await pair();
 
       // 两边各改一次，时间错开一秒（存储精度是秒）
-      await env.b.updateProject((await env.b.allProjects()).first.copyWith(title: 'B 版'));
+      await env.b.updateProject(
+          (await env.b.allProjects()).first.copyWith(title: 'B 版'));
       await Future<void>.delayed(const Duration(milliseconds: 1100));
-      await env.a.updateProject((await env.a.allProjects()).first.copyWith(title: 'A 版'));
+      await env.a.updateProject(
+          (await env.a.allProjects()).first.copyWith(title: 'A 版'));
       await syncWith(env.a, env.sa, env.fake); // A 推，远端变成 A 版
 
       final outcome = await syncWith(env.b, env.sb, env.fake);
@@ -519,9 +560,11 @@ void main() {
 
     test('选「两个都留」：本地留着，远端那份存成一本新书', () async {
       final env = await pair();
-      await env.b.updateProject((await env.b.allProjects()).first.copyWith(title: 'B 版'));
+      await env.b.updateProject(
+          (await env.b.allProjects()).first.copyWith(title: 'B 版'));
       await Future<void>.delayed(const Duration(milliseconds: 1100));
-      await env.a.updateProject((await env.a.allProjects()).first.copyWith(title: 'A 版'));
+      await env.a.updateProject(
+          (await env.a.allProjects()).first.copyWith(title: 'A 版'));
       await syncWith(env.a, env.sa, env.fake);
 
       final pending = await syncWith(env.b, env.sb, env.fake);
@@ -536,7 +579,8 @@ void main() {
       );
 
       expect(outcome.pushed, isTrue);
-      final titles = (await env.b.allProjects()).map((p) => p.title).toList()..sort();
+      final titles = (await env.b.allProjects()).map((p) => p.title).toList()
+        ..sort();
       expect(titles, ['A 版（远端副本）', 'B 版']);
 
       await env.a.close();
@@ -546,9 +590,11 @@ void main() {
 
     test('选「用远端的」：本地被覆盖', () async {
       final env = await pair();
-      await env.b.updateProject((await env.b.allProjects()).first.copyWith(title: 'B 版'));
+      await env.b.updateProject(
+          (await env.b.allProjects()).first.copyWith(title: 'B 版'));
       await Future<void>.delayed(const Duration(milliseconds: 1100));
-      await env.a.updateProject((await env.a.allProjects()).first.copyWith(title: 'A 版'));
+      await env.a.updateProject(
+          (await env.a.allProjects()).first.copyWith(title: 'A 版'));
       await syncWith(env.a, env.sa, env.fake);
 
       final pending = await syncWith(env.b, env.sb, env.fake);
@@ -571,9 +617,11 @@ void main() {
 
     test('选「用我的」：本地推上去覆盖远端', () async {
       final env = await pair();
-      await env.b.updateProject((await env.b.allProjects()).first.copyWith(title: 'B 版'));
+      await env.b.updateProject(
+          (await env.b.allProjects()).first.copyWith(title: 'B 版'));
       await Future<void>.delayed(const Duration(milliseconds: 1100));
-      await env.a.updateProject((await env.a.allProjects()).first.copyWith(title: 'A 版'));
+      await env.a.updateProject(
+          (await env.a.allProjects()).first.copyWith(title: 'A 版'));
       await syncWith(env.a, env.sa, env.fake);
 
       final pending = await syncWith(env.b, env.sb, env.fake);
@@ -591,7 +639,8 @@ void main() {
       // 远端现在是 B 版：换一台干净设备拉一次就知道了
       final c = await emptyDb();
       final sc = SyncSettingsStore(c);
-      await sc.save(const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
+      await sc.save(
+          const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
       await syncWith(c, sc, env.fake);
       expect((await c.allProjects()).first.title, 'B 版');
 
@@ -603,7 +652,8 @@ void main() {
 
     test('只有一方改过时不报冲突，直接 LWW', () async {
       final env = await pair();
-      await env.b.updateProject((await env.b.allProjects()).first.copyWith(title: 'B 版'));
+      await env.b.updateProject(
+          (await env.b.allProjects()).first.copyWith(title: 'B 版'));
 
       final outcome = await syncWith(env.b, env.sb, env.fake);
       expect(outcome.needsDecision, isFalse);
@@ -649,8 +699,10 @@ void main() {
 
     test('第二次写入走 PATCH ref，内容被替换', () async {
       final gh = client();
-      await gh.writeText(path: 'mopu/library.json', content: 'v1', message: 'one');
-      await gh.writeText(path: 'mopu/library.json', content: 'v2', message: 'two');
+      await gh.writeText(
+          path: 'mopu/library.json', content: 'v1', message: 'one');
+      await gh.writeText(
+          path: 'mopu/library.json', content: 'v2', message: 'two');
       expect(await gh.readText('mopu/library.json'), 'v2');
       expect(fake.patchCalls, 1);
       expect(fake.commitCount, 2);
@@ -658,7 +710,8 @@ void main() {
 
     test('并发冲突会抛 SyncConflictException', () async {
       final gh = client();
-      await gh.writeText(path: 'mopu/library.json', content: 'v1', message: 'one');
+      await gh.writeText(
+          path: 'mopu/library.json', content: 'v1', message: 'one');
       fake.failNextPatch = true;
       await expectLater(
         gh.writeText(path: 'mopu/library.json', content: 'v2', message: 'two'),
@@ -682,7 +735,8 @@ void main() {
       final dbA = await emptyDb();
       await seedBook(dbA, '听雨录');
       final storeA = SyncSettingsStore(dbA);
-      await storeA.save(const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
+      await storeA.save(
+          const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
 
       final outcomeA = await runSync(
         db: dbA,
@@ -701,7 +755,8 @@ void main() {
       // 设备 B：空库，同一个仓库
       final dbB = await emptyDb();
       final storeB = SyncSettingsStore(dbB);
-      await storeB.save(const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
+      await storeB.save(
+          const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
 
       final outcomeB = await runSync(
         db: dbB,
@@ -726,7 +781,8 @@ void main() {
       expect((await dbB.mentionsOfChapter(chapters.first.id)).length, 2);
 
       // A 删掉这本书并同步，B 再同步时应该跟着删
-      await dbA.purgeProject((await dbA.allProjects()).first.id, deviceId: 'dev-a');
+      await dbA.purgeProject((await dbA.allProjects()).first.id,
+          deviceId: 'dev-a');
       final outcomeA2 = await runSync(
         db: dbA,
         store: storeA,

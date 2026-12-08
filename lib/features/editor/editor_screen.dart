@@ -8,7 +8,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/palette.dart';
 import '../../core/utils/text_utils.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
+import '../../app/repository.dart';
 import '../../domain/llm/llm_client.dart';
 import '../../domain/taxonomy.dart';
 import '../../domain/text/draft_journal.dart';
@@ -64,7 +66,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   final _bodyScroll = ScrollController();
   Timer? _debounce;
   Chapter? _chapter;
-  AppDatabase? _db;
+  WorkspaceRepository? _db;
   bool _focusMode = false;
 
   /// 打字机模式：光标始终停在视口偏上方（约 42% 处），不用低头追字。
@@ -125,7 +127,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   }
 
   Future<void> _boot() async {
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     _db = db;
     final chapter = await db.getChapter(widget.chapterId);
     if (!mounted || chapter == null) return;
@@ -497,7 +499,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     if (body == chapter.body) return;
 
     // 存这一瞬间的正文；保存过程中作者又打了字的话，等下一轮 debounce 存新的。
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     if (mounted) setState(() => _saving = true);
     try {
       final entities = await db.entitiesOf(widget.projectId);
@@ -558,7 +560,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     if (body.trim().isEmpty) return;
     // 留历史版本是锦上添花：失败也不能让正文保存报错。
     try {
-      final db = ref.read(databaseProvider);
+      final db = ref.read(repositoryProvider);
       final versions = await db.versionsOf(chapter.id);
       final latest = versions.isEmpty ? null : versions.first.createdAt;
       final now = DateTime.now();
@@ -585,7 +587,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     if (chapter == null || controller == null) return;
     setState(() => _snapshotSaving = true);
     try {
-      await ref.read(databaseProvider).recordChapterVersion(
+      await ref.read(repositoryProvider).recordChapterVersion(
             chapterId: chapter.id,
             projectId: widget.projectId,
             body: controller.text,
@@ -681,7 +683,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
           onChanged: (value) {
             if (_chapter != null) {
               ref
-                  .read(databaseProvider)
+                  .read(repositoryProvider)
                   .updateChapterMeta(_chapter!.id, title: value);
             }
           },
@@ -691,8 +693,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             IconButton(
               tooltip: '上次保存失败，点此重试',
               onPressed: () => unawaited(_persist()),
-              icon: const Icon(Icons.error_outline,
-                  size: 20, color: Mo.gold),
+              icon: const Icon(Icons.error_outline, size: 20, color: Mo.gold),
             ),
           if (_saving)
             Padding(
@@ -919,7 +920,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   Future<void> _onMenu(String value) async {
     final chapter = _chapter;
     if (chapter == null) return;
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
 
     switch (value) {
       case 'outline':
@@ -1090,7 +1091,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       // 审校结论落库：按章覆盖上一轮的 open 条目，指纹相同的不重复堆积
       final findings =
           aiFindingsFromIssues(issues, chapterKey: '${chapter.id}');
-      await ref.read(databaseProvider).replaceChapterReviewIssues(
+      await ref.read(repositoryProvider).replaceChapterReviewIssues(
             projectId: widget.projectId,
             chapterId: chapter.id,
             findings: findings,

@@ -3,7 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../providers.dart';
 
 // ───────────────────────── 纯逻辑（供 test/outline_helpers_test.dart 直接调用） ─────────────────────────
@@ -769,7 +770,7 @@ class _PlotlineEditorSheetState extends ConsumerState<_PlotlineEditorSheet> {
   }
 
   Future<void> _save() async {
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     final title = _title.text.trim();
     setState(() => _saving = true);
     try {
@@ -804,7 +805,7 @@ class _PlotlineEditorSheetState extends ConsumerState<_PlotlineEditorSheet> {
           : '「${plotline.title}」以及它名下的 ${widget.beatCount} 个节拍会一起删除，矩阵上这一行会清空。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(databaseProvider).deletePlotline(plotline.id);
+    await ref.read(repositoryProvider).deletePlotline(plotline.id);
     if (mounted) Navigator.of(context).pop();
   }
 }
@@ -974,7 +975,7 @@ class _BeatEditorSheetState extends ConsumerState<_BeatEditorSheet> {
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
-      await ref.read(databaseProvider).upsertBeat(
+      await ref.read(repositoryProvider).upsertBeat(
             id: widget.beat?.id,
             plotlineId: widget.plotlineId,
             projectId: widget.projectId,
@@ -998,7 +999,7 @@ class _BeatEditorSheetState extends ConsumerState<_BeatEditorSheet> {
       message: '这一格会空出来，矩阵上这一章可能因此变成空章。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(databaseProvider).deleteBeat(beat.id);
+    await ref.read(repositoryProvider).deleteBeat(beat.id);
     if (mounted) Navigator.of(context).pop();
   }
 }

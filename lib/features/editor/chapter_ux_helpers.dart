@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 
 /// 章节体验 / 伏笔面板共用的纯逻辑。
 ///

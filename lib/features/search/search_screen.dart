@@ -6,7 +6,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/search/paragraph_clue.dart';
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
@@ -83,7 +84,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     });
 
     try {
-      final db = ref.read(databaseProvider);
+      final db = ref.read(repositoryProvider);
       final List<ParagraphHit> hits;
       if (query.isEmpty || tooShort) {
         hits = const [];

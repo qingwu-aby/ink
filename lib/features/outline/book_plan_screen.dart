@@ -7,7 +7,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
+import '../../app/repository.dart';
 import '../../domain/outline/book_digest.dart';
 import '../../providers.dart';
 
@@ -29,7 +31,7 @@ class BookPlanScreen extends ConsumerStatefulWidget {
 class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
   bool _busy = false;
 
-  AppDatabase get _db => ref.read(databaseProvider);
+  WorkspaceRepository get _db => ref.read(repositoryProvider);
 
   @override
   Widget build(BuildContext context) {
@@ -37,8 +39,8 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
     final plan = ref.watch(bookPlanProvider(widget.projectId)).value;
     final volumes = ref.watch(volumeCardsProvider(widget.projectId)).value ??
         const <VolumeCard>[];
-    final chapters =
-        ref.watch(chaptersProvider(widget.projectId)).value ?? const <Chapter>[];
+    final chapters = ref.watch(chaptersProvider(widget.projectId)).value ??
+        const <Chapter>[];
     final cards = ref.watch(outlineCardsProvider(widget.projectId)).value ??
         const <ChapterOutlineCard>[];
 
@@ -47,7 +49,8 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
     }
 
     final withOutline = cards.where((card) => card.hasContent).length;
-    final withSummary = cards.where((card) => card.summary.trim().isNotEmpty).length;
+    final withSummary =
+        cards.where((card) => card.summary.trim().isNotEmpty).length;
     final unassigned = chapters.where((c) => c.volumeId == null).length;
 
     return Scaffold(
@@ -66,7 +69,8 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'draft', child: Text('生成总纲草稿')),
               PopupMenuItem(value: 'summaries', child: Text('从正文回填章概要')),
-              PopupMenuItem(value: 'volume-summaries', child: Text('用章概要回填卷概要')),
+              PopupMenuItem(
+                  value: 'volume-summaries', child: Text('用章概要回填卷概要')),
               PopupMenuItem(value: 'outline', child: Text('去写章纲')),
             ],
           ),
@@ -202,8 +206,7 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
   }
 
   Future<void> _assignChapters(VolumeCard card) async {
-    final chapters =
-        await _db.chaptersOf(widget.projectId);
+    final chapters = await _db.chaptersOf(widget.projectId);
     final candidates =
         chapters.where((chapter) => chapter.volumeId != card.id).toList();
     if (candidates.isEmpty) {
@@ -315,7 +318,8 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
         relationCount: relations.length,
         openForeshadows:
             foreshadows.where((item) => item.resolvedChapter == null).length,
-        wordCount: chapters.fold<int>(0, (sum, chapter) => sum + chapter.wordCount),
+        wordCount:
+            chapters.fold<int>(0, (sum, chapter) => sum + chapter.wordCount),
       );
       if (!mounted) return;
       await _showDraftSheet(text);
@@ -673,7 +677,8 @@ class _VolumeTile extends StatelessWidget {
             children: [
               Text(
                 '第 ${card.index} 卷',
-                style: context.texts.labelMedium?.copyWith(color: context.muted),
+                style:
+                    context.texts.labelMedium?.copyWith(color: context.muted),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -768,9 +773,8 @@ class _VolumeTile extends StatelessWidget {
     );
   }
 
-  static String _words(int count) => count >= 10000
-      ? '${(count / 10000).toStringAsFixed(1)} 万字'
-      : '$count 字';
+  static String _words(int count) =>
+      count >= 10000 ? '${(count / 10000).toStringAsFixed(1)} 万字' : '$count 字';
 }
 
 class _VolumeStatusChip extends StatelessWidget {
@@ -1095,7 +1099,8 @@ class _VolumeEditorSheetState extends State<_VolumeEditorSheet> {
                       DropdownMenuItem(value: 'writing', child: Text('进行中')),
                       DropdownMenuItem(value: 'done', child: Text('已完结')),
                     ],
-                    onChanged: (value) => setState(() => _status = value ?? 'planned'),
+                    onChanged: (value) =>
+                        setState(() => _status = value ?? 'planned'),
                   ),
                 ),
               ],
@@ -1169,7 +1174,8 @@ class _ChapterPickerSheetState extends State<_ChapterPickerSheet> {
                 ),
                 Text(
                   '已选 ${_picked.length}',
-                  style: context.texts.bodySmall?.copyWith(color: context.muted),
+                  style:
+                      context.texts.bodySmall?.copyWith(color: context.muted),
                 ),
                 const SizedBox(width: 8),
                 TextButton(
@@ -1194,7 +1200,8 @@ class _ChapterPickerSheetState extends State<_ChapterPickerSheet> {
                   value: checked,
                   dense: true,
                   controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  title:
+                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text(
                     '${chapter.wordCount} 字'
                     '${chapter.body.trim().isEmpty ? ' · 还没写' : ''}',

@@ -137,7 +137,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _export() async {
-    final db = ref.read(databaseProvider);
     setState(() => _busy = true);
     File? exported;
     var keepTemp = false;
@@ -147,7 +146,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final target = File('${support.path}${Platform.pathSeparator}'
           'kedao-backup-$stamp.zip');
       exported =
-          await BackupService.exportBundle(db: db, destPath: target.path);
+          await ref.read(repositoryProvider).exportBackupToFile(target.path);
       final bytes = await exported.readAsBytes();
 
       Uri? saved;
@@ -206,9 +205,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         return;
       }
 
-      final support = await BackupService.defaultSupportDirectory();
       final scheduled =
-          await BackupService.scheduleImportForNextLaunch(path, support);
+          await ref.read(repositoryProvider).scheduleBackupImport(path);
       if (!mounted) return;
       if (!scheduled) {
         _toast('这份备份校验没通过（缺少 manifest 或 sqlite），没有安排导入');

@@ -3,7 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../providers.dart';
 
 /// 回收站：删掉的作品留 30 天，误删能捞回来；彻底删除才写墓碑、才跨设备消失。
@@ -38,8 +39,7 @@ class TrashScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-                for (final project in trash)
-                  _TrashTile(project: project),
+                for (final project in trash) _TrashTile(project: project),
               ],
             ),
     );
@@ -54,7 +54,8 @@ class _TrashTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final deletedAt = project.deletedAt;
-    final days = deletedAt == null ? 0 : DateTime.now().difference(deletedAt).inDays;
+    final days =
+        deletedAt == null ? 0 : DateTime.now().difference(deletedAt).inDays;
     final left = (30 - days).clamp(0, 30);
 
     return Padding(
@@ -81,7 +82,9 @@ class _TrashTile extends ConsumerWidget {
               children: [
                 TextButton.icon(
                   onPressed: () async {
-                    await ref.read(databaseProvider).restoreProject(project.id);
+                    await ref
+                        .read(repositoryProvider)
+                        .restoreProject(project.id);
                     if (context.mounted) {
                       // 先清掉可能还挂着的「已移到回收站」，免得自相矛盾
                       ScaffoldMessenger.of(context)
@@ -117,17 +120,20 @@ class _TrashTile extends ConsumerWidget {
         title: Text('彻底删除《${project.title}》？'),
         content: const Text('本机数据会被抹掉，并留下一条删除记录，别的设备同步时也会删掉它。不可恢复。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消')),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error),
             child: const Text('彻底删除'),
           ),
         ],
       ),
     );
     if (ok != true) return;
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     final deviceId = await db.getSetting('sync.deviceId') ?? '';
     await db.purgeProject(project.id, deviceId: deviceId);
   }

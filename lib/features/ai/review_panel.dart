@@ -4,7 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/llm/llm_client.dart';
 import '../../providers.dart';
 
@@ -231,7 +232,7 @@ class _ReviewPanelState extends ConsumerState<ReviewPanel> {
 
   Future<void> _setStatus(ReviewIssue issue, String status) async {
     try {
-      await ref.read(databaseProvider).setReviewIssueStatus(issue.id, status);
+      await ref.read(repositoryProvider).setReviewIssueStatus(issue.id, status);
       if (!mounted) return;
       final message = switch (status) {
         'fixed' => '已标记为已修',

@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../domain/lore/lore_import.dart';
 import '../../domain/lore/lore_parser.dart';
 import '../../domain/llm/llm_client.dart';
 import '../../domain/outline/docx_text.dart';
@@ -149,11 +148,10 @@ class _LoreImportScreenState extends ConsumerState<LoreImportScreen> {
       ),
     );
     try {
-      final known = (await ref
-              .read(databaseProvider)
-              .entitiesOf(widget.projectId))
-          .map((e) => e.name)
-          .toList();
+      final known =
+          (await ref.read(repositoryProvider).entitiesOf(widget.projectId))
+              .map((e) => e.name)
+              .toList();
       final extraction = await LlmClient(ai.config).extract(
         text: text,
         knownNames: known,
@@ -188,7 +186,8 @@ class _LoreImportScreenState extends ConsumerState<LoreImportScreen> {
         ...local.relations,
       ];
       for (final relation in combined) {
-        final key = '${relation.from}\u0000${relation.to}\u0000${relation.kind}';
+        final key =
+            '${relation.from}\u0000${relation.to}\u0000${relation.kind}';
         if (seen.add(key)) relations.add(relation);
       }
 
@@ -222,20 +221,21 @@ class _LoreImportScreenState extends ConsumerState<LoreImportScreen> {
       for (var i = 0; i < doc.relations.length; i++)
         if (i < _relationPicked.length && _relationPicked[i]) doc.relations[i],
     ];
-    if (entries.isEmpty && relations.isEmpty && _worldview.text.trim().isEmpty) {
+    if (entries.isEmpty &&
+        relations.isEmpty &&
+        _worldview.text.trim().isEmpty) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('没有勾选任何内容')));
       return;
     }
     setState(() => _busy = true);
     try {
-      final outcome = await importLore(
-        db: ref.read(databaseProvider),
-        projectId: widget.projectId,
-        entries: entries,
-        relations: relations,
-        worldview: _worldview.text,
-      );
+      final outcome = await ref.read(repositoryProvider).importLoreDocument(
+            projectId: widget.projectId,
+            entries: entries,
+            relations: relations,
+            worldview: _worldview.text,
+          );
       if (!mounted) return;
       setState(() => _busy = false);
       ScaffoldMessenger.of(context)
@@ -316,9 +316,7 @@ class _LoreImportScreenState extends ConsumerState<LoreImportScreen> {
         ),
         const SizedBox(height: 12),
         FilledButton(
-          onPressed: _busy
-              ? null
-              : () => _parse(_paste.text, '粘贴的设定资料'),
+          onPressed: _busy ? null : () => _parse(_paste.text, '粘贴的设定资料'),
           child: _busy
               ? const SizedBox(
                   width: 18,
@@ -401,7 +399,9 @@ class _LoreImportScreenState extends ConsumerState<LoreImportScreen> {
                       ],
                     ),
                   ),
-                  TextButton(onPressed: _busy ? null : _reset, child: const Text('重来')),
+                  TextButton(
+                      onPressed: _busy ? null : _reset,
+                      child: const Text('重来')),
                 ],
               ),
               const SizedBox(height: 12),
@@ -427,7 +427,8 @@ class _LoreImportScreenState extends ConsumerState<LoreImportScreen> {
                     final all = _entryPicked.every((picked) => picked);
                     _entryPicked = List<bool>.filled(doc.entries.length, !all);
                   }),
-                  child: Text(_entryPicked.every((picked) => picked) ? '清空' : '全选'),
+                  child: Text(
+                      _entryPicked.every((picked) => picked) ? '清空' : '全选'),
                 ),
                 child: doc.entries.isEmpty
                     ? Text('没有条目', style: context.texts.bodySmall)
@@ -445,9 +446,11 @@ class _LoreImportScreenState extends ConsumerState<LoreImportScreen> {
                 action: TextButton(
                   onPressed: () => setState(() {
                     final all = _relationPicked.every((picked) => picked);
-                    _relationPicked = List<bool>.filled(doc.relations.length, !all);
+                    _relationPicked =
+                        List<bool>.filled(doc.relations.length, !all);
                   }),
-                  child: Text(_relationPicked.every((picked) => picked) ? '清空' : '全选'),
+                  child: Text(
+                      _relationPicked.every((picked) => picked) ? '清空' : '全选'),
                 ),
                 child: doc.relations.isEmpty
                     ? Text('没有关系', style: context.texts.bodySmall)

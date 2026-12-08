@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/entity_kind_visuals.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 import '../../domain/taxonomy.dart';
 import '../../domain/text/entity_matcher.dart';
 import 'smart_typing.dart';
@@ -30,7 +30,8 @@ class EntityHighlightController extends TextEditingController {
   String? _cacheText;
   List<MentionSpan> _cacheSpans = const [];
 
-  void update({EntityMatcher? matcher, Map<int, Entity>? entityById, bool? dark}) {
+  void update(
+      {EntityMatcher? matcher, Map<int, Entity>? entityById, bool? dark}) {
     if (matcher != null) this.matcher = matcher;
     if (entityById != null) this.entityById = entityById;
     if (dark != null) _dark = dark;
@@ -67,14 +68,18 @@ class EntityHighlightController extends TextEditingController {
     }
 
     final mentionSpans = spans;
-    final composing = (withComposing && value.composing.isValid && !value.composing.isCollapsed)
+    final composing = (withComposing &&
+            value.composing.isValid &&
+            !value.composing.isCollapsed)
         ? value.composing
         : null;
 
     // 专注模式：光标所在段落淡淡铺底，视线不用来回找。
-    final paragraph = (highlightParagraph && value.selection.isCollapsed && raw.isNotEmpty)
-        ? paragraphBoundsAt(raw, value.selection.baseOffset.clamp(0, raw.length))
-        : null;
+    final paragraph =
+        (highlightParagraph && value.selection.isCollapsed && raw.isNotEmpty)
+            ? paragraphBoundsAt(
+                raw, value.selection.baseOffset.clamp(0, raw.length))
+            : null;
 
     final cuts = <int>{0, raw.length};
     for (final span in mentionSpans) {
@@ -122,20 +127,24 @@ class EntityHighlightController extends TextEditingController {
         );
       }
 
-      final inComposing = composing != null && start >= composing.start && end <= composing.end;
+      final inComposing =
+          composing != null && start >= composing.start && end <= composing.end;
       if (inComposing) {
-        segmentStyle = (segmentStyle ?? const TextStyle())
-            .copyWith(decoration: TextDecoration.underline, decorationColor: null);
+        segmentStyle = (segmentStyle ?? const TextStyle()).copyWith(
+            decoration: TextDecoration.underline, decorationColor: null);
       }
 
-      if (paragraph != null && start >= paragraph.start && end <= paragraph.end) {
+      if (paragraph != null &&
+          start >= paragraph.start &&
+          end <= paragraph.end) {
         segmentStyle = (segmentStyle ?? const TextStyle()).copyWith(
           backgroundColor: segmentStyle?.backgroundColor ??
               (_dark ? const Color(0x14FFFFFF) : const Color(0x0A000000)),
         );
       }
 
-      children.add(TextSpan(text: raw.substring(start, end), style: segmentStyle));
+      children
+          .add(TextSpan(text: raw.substring(start, end), style: segmentStyle));
     }
 
     return TextSpan(style: style, children: children);

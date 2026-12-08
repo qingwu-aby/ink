@@ -240,7 +240,7 @@ class _RelationEditorState extends ConsumerState<_RelationEditor> {
                   TextButton(
                     onPressed: () async {
                       await ref
-                          .read(databaseProvider)
+                          .read(repositoryProvider)
                           .deleteRelation(widget.relationId!);
                       if (context.mounted) Navigator.of(context).pop(true);
                     },
@@ -258,7 +258,7 @@ class _RelationEditorState extends ConsumerState<_RelationEditor> {
                 const SizedBox(width: 10),
                 FilledButton(
                   onPressed: () async {
-                    await ref.read(databaseProvider).upsertRelation(
+                    await ref.read(repositoryProvider).upsertRelation(
                           id: widget.relationId,
                           projectId: widget.projectId,
                           fromId: widget.fromId,

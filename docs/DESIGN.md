@@ -383,3 +383,19 @@ importLore(db, projectId, entries, relations, worldview)
   作者可以把这段整体剪切到正式的大纲文档里。
 - 同步 / 备份无需改动：设定导入落的就是 `entities / relations / book_plans` 三张老表，
   快照 v4 本来就会带上它们。
+
+## 附录 F：分层与数据访问约定（P2）
+
+- 目录分层与依赖方向：`core`（工具/主题/路由，无业务）← `domain`（纯业务规则）← `data`（drift/SQLite、文件 IO）← `app`（仓储与组合：`WorkspaceRepository`、`app/settings`）← `features`（UI）。
+  依赖只能由外向内：`features` 可以依赖 `app / domain / core`；`app` 可以依赖 `data / domain`；`domain` 不依赖 `data`（少数既有例外正在收敛）；`data` 与 `domain` 都不依赖 `features`。
+- UI 数据访问：`features` 不直接 `import 'data/db/app_database.dart'`，也不直接 `ref.read(databaseProvider)`；
+  统一通过 `ref.read(repositoryProvider)` 拿到 `WorkspaceRepository`（`lib/app/repository.dart`），模型类型从 `lib/app/models.dart` 取。
+- 领域服务（导入编排、同步、备份）仍然直接拿 `AppDatabase`：对 UI 只暴露仓储上的编排方法
+  `planChapterImport / applyChapterImport / planBookImport / applyBookImport`，UI 不感知 `AppDatabase`。
+- 设置存储（`ai_settings_store`、`sync_settings`）在 `lib/app/settings/`；docx/文本/大纲解析在 `domain/outline/`。
+- feature 之间共享的 UI 组件放 `lib/features/shared/`（例如 `graph_image.dart`），不要跨 feature 互相 import；
+  唯一例外是 `lib/features/project/project_shell.dart`（导航组合根，可以引用各 feature 页面）。
+- 单源工具：章/卷标题正则与章节号解析在 `lib/core/utils/chapter_patterns.dart`；文本列表/实体别名在
+  `lib/core/utils/text_utils.dart`；导入“只补空 / 覆盖”语义在 `lib/core/utils/import_merge.dart`。
+- 守卫：`test/architecture_test.dart` 扫描 `lib/features`、`lib/domain`、`lib/data` 的 import 与标识符，违反即失败。
+

@@ -422,17 +422,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _reseed() async {
-    final db = ref.read(databaseProvider);
-    await db.removeSetting('demo.seeded');
-    final projects = await db.watchProjects().first;
-    final deviceId = await db.getSetting('sync.deviceId') ?? '';
-    for (final project in projects) {
-      if (project.title == DemoSeed.projectTitle) {
-        // 重建示例 = 真的不要了，直接彻底删除
-        await db.purgeProject(project.id, deviceId: deviceId);
-      }
-    }
-    await DemoSeed.ensure(db);
+    await ref.read(repositoryProvider).reseedDemoData();
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('示例项目已重建')));
@@ -459,13 +449,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
     if (ok != true) return;
-    final db = ref.read(databaseProvider);
-    final deviceId = await db.getSetting('sync.deviceId') ?? '';
-    final projects = await db.allProjects();
-    for (final project in projects) {
-      await db.purgeProject(project.id, deviceId: deviceId);
-    }
-    await db.setSetting('demo.seeded', '1');
+    await ref.read(repositoryProvider).wipeAllProjects();
     if (!mounted) return;
     context.go('/');
   }

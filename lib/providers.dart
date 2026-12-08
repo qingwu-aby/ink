@@ -8,18 +8,24 @@ import '../data/db/app_database.dart';
 import '../domain/backup/backup_service.dart';
 import '../domain/lint/lint_engine.dart';
 import '../domain/style/style_checker.dart';
-import '../data/settings/ai_settings_store.dart';
+import 'app/settings/ai_settings_store.dart';
 import '../domain/llm/llm_client.dart';
 import '../domain/suggest/suggestion_engine.dart';
-import '../data/settings/sync_settings.dart';
+import 'app/settings/sync_settings.dart';
 import '../domain/text/draft_journal.dart';
 import '../domain/text/entity_matcher.dart';
+
+import 'app/repository.dart';
 
 /// 由 main() 覆盖为真实实例，避免重复打开数据库。
 final databaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
   ref.onDispose(db.close);
   return db;
+});
+
+final repositoryProvider = Provider<WorkspaceRepository>((ref) {
+  return WorkspaceRepository(ref.watch(databaseProvider));
 });
 
 final projectsProvider = StreamProvider<List<Project>>((ref) {

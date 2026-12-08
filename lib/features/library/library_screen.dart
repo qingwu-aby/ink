@@ -4,7 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 import '../../core/theme/entity_kind_visuals.dart';
@@ -20,7 +21,8 @@ class LibraryScreen extends ConsumerWidget {
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
-            SliverToBoxAdapter(child: _Header(onSettings: () => context.push('/settings'))),
+            SliverToBoxAdapter(
+                child: _Header(onSettings: () => context.push('/settings'))),
             projects.when(
               loading: () => const SliverFillRemaining(
                 hasScrollBody: false,
@@ -28,7 +30,10 @@ class LibraryScreen extends ConsumerWidget {
               ),
               error: (error, _) => SliverFillRemaining(
                 hasScrollBody: false,
-                child: EmptyState(icon: Icons.error_outline, title: '书架打不开', description: '$error'),
+                child: EmptyState(
+                    icon: Icons.error_outline,
+                    title: '书架打不开',
+                    description: '$error'),
               ),
               data: (list) {
                 if (list.isEmpty) {
@@ -51,7 +56,8 @@ class LibraryScreen extends ConsumerWidget {
                   sliver: SliverList.separated(
                     itemCount: list.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 14),
-                    itemBuilder: (context, index) => _ProjectCard(project: list[index]),
+                    itemBuilder: (context, index) =>
+                        _ProjectCard(project: list[index]),
                   ),
                 );
               },
@@ -78,7 +84,7 @@ class LibraryScreen extends ConsumerWidget {
       builder: (_) => const _NewProjectSheet(),
     );
     if (draft == null) return;
-    final id = await ref.read(databaseProvider).createProject(
+    final id = await ref.read(repositoryProvider).createProject(
           title: draft.title,
           genre: draft.genre,
           wordGoal: draft.goal,
@@ -144,8 +150,10 @@ class _ProjectCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final stats = ref.watch(statsProvider(project.id)).value ?? ProjectStats.empty;
-    final progress = project.wordGoal > 0 ? stats.wordCount / project.wordGoal : 0.0;
+    final stats =
+        ref.watch(statsProvider(project.id)).value ?? ProjectStats.empty;
+    final progress =
+        project.wordGoal > 0 ? stats.wordCount / project.wordGoal : 0.0;
 
     return InkWell(
       onTap: () => context.go('/p/${project.id}'),
@@ -165,7 +173,9 @@ class _ProjectCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Text(project.title, style: context.texts.headlineSmall, maxLines: 1,
+                  child: Text(project.title,
+                      style: context.texts.headlineSmall,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis),
                 ),
                 if (project.genre.isNotEmpty) TagPill(label: project.genre),
@@ -226,14 +236,16 @@ extension on _ProjectCard {
             ),
             const Divider(height: 1),
             ListTile(
-              leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
+              leading: Icon(Icons.delete_outline,
+                  color: Theme.of(context).colorScheme.error),
               title: Text(
                 '移到回收站',
                 style: context.texts.titleMedium?.copyWith(
                   color: Theme.of(context).colorScheme.error,
                 ),
               ),
-              subtitle: Text('保留 30 天，期间随时可以恢复', style: context.texts.labelSmall),
+              subtitle:
+                  Text('保留 30 天，期间随时可以恢复', style: context.texts.labelSmall),
               onTap: () => Navigator.of(context).pop('trash'),
             ),
           ],
@@ -242,14 +254,15 @@ extension on _ProjectCard {
     );
     if (action != 'trash' || !context.mounted) return;
 
-    await ref.read(databaseProvider).deleteProject(project.id);
+    await ref.read(repositoryProvider).deleteProject(project.id);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('《${project.title}》已移到回收站'),
         action: SnackBarAction(
           label: '撤销',
-          onPressed: () => ref.read(databaseProvider).restoreProject(project.id),
+          onPressed: () =>
+              ref.read(repositoryProvider).restoreProject(project.id),
         ),
       ),
     );
@@ -371,7 +384,8 @@ class _NewProjectSheetState extends State<_NewProjectSheet> {
             controller: _title,
             autofocus: true,
             textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(labelText: '书名', hintText: '例如：听雨录'),
+            decoration:
+                const InputDecoration(labelText: '书名', hintText: '例如：听雨录'),
           ),
           const SizedBox(height: 12),
           Row(
@@ -379,7 +393,8 @@ class _NewProjectSheetState extends State<_NewProjectSheet> {
               Expanded(
                 child: TextField(
                   controller: _genre,
-                  decoration: const InputDecoration(labelText: '类型', hintText: '武侠 / 悬疑'),
+                  decoration: const InputDecoration(
+                      labelText: '类型', hintText: '武侠 / 悬疑'),
                 ),
               ),
               const SizedBox(width: 12),
@@ -414,7 +429,6 @@ class _NewProjectSheetState extends State<_NewProjectSheet> {
   }
 }
 
-
 /// 书架上的同步状态：不点进设置也能知道上次同步是什么时候、有没有失败。
 class _SyncBadge extends ConsumerWidget {
   const _SyncBadge();
@@ -444,7 +458,8 @@ class _SyncBadge extends ConsumerWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: context.texts.labelSmall?.copyWith(color: context.muted, fontSize: 10.5),
+                style: context.texts.labelSmall
+                    ?.copyWith(color: context.muted, fontSize: 10.5),
               ),
             ),
           ],

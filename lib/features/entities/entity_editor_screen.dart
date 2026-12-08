@@ -8,7 +8,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
 import '../../core/utils/text_utils.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 import '../editor/chapter_ux_helpers.dart';
@@ -63,7 +64,7 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
   }
 
   Future<void> _load() async {
-    final entity = await ref.read(databaseProvider).getEntity(_savedId);
+    final entity = await ref.read(repositoryProvider).getEntity(_savedId);
     if (!mounted) return;
     setState(() {
       if (entity != null) {
@@ -93,7 +94,7 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
   Future<void> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty) return;
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
 
     if (_savedId == 0) {
       final id = await db.createEntity(
@@ -144,7 +145,7 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
   Future<void> _writeTags(int entityId) async {
     final tags = parseTagText(_tags.text);
     if (tags.isEmpty) return;
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     final fresh = await db.getEntity(entityId);
     if (fresh == null) return;
     await db.updateEntity(fresh.copyWith(tags: encodeTagText(tags)));
@@ -229,7 +230,7 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
                   ),
                 );
                 if (ok != true) return;
-                await ref.read(databaseProvider).deleteEntity(_savedId);
+                await ref.read(repositoryProvider).deleteEntity(_savedId);
                 if (context.mounted) context.pop();
               },
             ),

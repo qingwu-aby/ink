@@ -3,7 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../providers.dart';
 
 // ───────────────────────── 纯逻辑（供 test/outline_helpers_test.dart 直接调用） ─────────────────────────
@@ -474,7 +475,9 @@ class _SceneBoardScreenState extends ConsumerState<SceneBoardScreen> {
   /// 点 chip 循环状态。数据库的 updatedAt 由 updateScene 负责刷新，这里只管 status。
   Future<void> _cycleStatus(Scene scene) async {
     final next = nextSceneStatus(scene.status);
-    await ref.read(databaseProvider).updateScene(scene.copyWith(status: next));
+    await ref
+        .read(repositoryProvider)
+        .updateScene(scene.copyWith(status: next));
   }
 
   /// 拖拽落定后按新顺序写回 index。注意 ReorderableListView 的 newIndex
@@ -493,7 +496,7 @@ class _SceneBoardScreenState extends ConsumerState<SceneBoardScreen> {
     final moved = ordered.removeAt(oldIndex);
     ordered.insert(target, moved);
     await ref
-        .read(databaseProvider)
+        .read(repositoryProvider)
         .reorderScenes(chapterId, [for (final scene in ordered) scene.id]);
   }
 }
@@ -867,7 +870,7 @@ class _SceneEditorSheetState extends ConsumerState<_SceneEditorSheet> {
   }
 
   Future<void> _save() async {
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     final scene = widget.scene;
     setState(() => _saving = true);
     try {
@@ -921,7 +924,7 @@ class _SceneEditorSheetState extends ConsumerState<_SceneEditorSheet> {
           '「${scene.title.trim().isEmpty ? '未命名场景' : scene.title}」会从卡板上移除，正文不受影响。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(databaseProvider).deleteScene(scene.id);
+    await ref.read(repositoryProvider).deleteScene(scene.id);
     if (mounted) Navigator.of(context).pop();
   }
 }

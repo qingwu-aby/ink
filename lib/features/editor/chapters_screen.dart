@@ -6,7 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/palette.dart';
 import '../../core/utils/text_utils.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 import 'chapter_ux_helpers.dart';
@@ -83,8 +84,7 @@ class _ChaptersScreenState extends ConsumerState<ChaptersScreen> {
                 onImport: () => context.push('/p/${widget.projectId}/import'),
                 onImportOutline: () =>
                     context.push('/p/${widget.projectId}/import-outline'),
-                onOutline: () =>
-                    context.push('/p/${widget.projectId}/outline'),
+                onOutline: () => context.push('/p/${widget.projectId}/outline'),
               ),
               itemCount: ordered.length,
               onReorder: (oldIndex, newIndex) =>
@@ -167,7 +167,7 @@ class _ChaptersScreenState extends ConsumerState<ChaptersScreen> {
 
     setState(() => _pendingOrder = next);
     final ok = await ref
-        .read(databaseProvider)
+        .read(repositoryProvider)
         .reorderChapters(widget.projectId, next);
     if (!mounted) return;
     if (!ok) {
@@ -180,7 +180,7 @@ class _ChaptersScreenState extends ConsumerState<ChaptersScreen> {
   }
 
   Future<void> _newChapter() async {
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     final index = await db.nextChapterIndex(widget.projectId);
     final id = await db.createChapter(
         projectId: widget.projectId, title: '第 $index 章');
@@ -227,7 +227,7 @@ class _ChaptersScreenState extends ConsumerState<ChaptersScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await ref.read(databaseProvider).deleteChapter(chapter.id);
+    await ref.read(repositoryProvider).deleteChapter(chapter.id);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

@@ -4,7 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 import '../editor/chapter_ux_helpers.dart';
@@ -31,7 +32,7 @@ Future<void> _editTags(
     builder: (context) => _TagEditorDialog(initial: parseTagText(entity.tags)),
   );
   if (tags == null) return;
-  await ref.read(databaseProvider).updateEntity(
+  await ref.read(repositoryProvider).updateEntity(
         entity.copyWith(tags: encodeTagText(tags)),
       );
   if (!context.mounted) return;

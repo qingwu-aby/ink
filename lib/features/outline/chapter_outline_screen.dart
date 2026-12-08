@@ -4,7 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 import 'outline_editor_sheet.dart';
@@ -20,7 +21,8 @@ class ChapterOutlineScreen extends ConsumerStatefulWidget {
   final int projectId;
 
   @override
-  ConsumerState<ChapterOutlineScreen> createState() => _ChapterOutlineScreenState();
+  ConsumerState<ChapterOutlineScreen> createState() =>
+      _ChapterOutlineScreenState();
 }
 
 enum _OutlineFilter { all, missing, noHook, overBudget }
@@ -31,14 +33,14 @@ class _ChapterOutlineScreenState extends ConsumerState<ChapterOutlineScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cards =
-        ref.watch(outlineCardsProvider(widget.projectId)).value ??
-            const <ChapterOutlineCard>[];
+    final cards = ref.watch(outlineCardsProvider(widget.projectId)).value ??
+        const <ChapterOutlineCard>[];
     final project = ref.watch(projectProvider(widget.projectId)).value;
 
     final filled = cards.where((card) => card.hasContent).length;
     final missing = cards.length - filled;
-    final noHook = cards.where((card) => card.hasContent && !card.hasHook).length;
+    final noHook =
+        cards.where((card) => card.hasContent && !card.hasHook).length;
     final overBudget = cards.where((card) => card.overBudget).length;
 
     final visible = cards.where((card) {
@@ -124,9 +126,15 @@ class _ChapterOutlineScreenState extends ConsumerState<ChapterOutlineScreen> {
                                 unit: '/ ${cards.length}',
                               ),
                             ),
-                            Expanded(child: StatBlock(value: '$missing', label: '还空着')),
-                            Expanded(child: StatBlock(value: '$noHook', label: '缺钩子')),
-                            Expanded(child: StatBlock(value: '$overBudget', label: '超预算')),
+                            Expanded(
+                                child:
+                                    StatBlock(value: '$missing', label: '还空着')),
+                            Expanded(
+                                child:
+                                    StatBlock(value: '$noHook', label: '缺钩子')),
+                            Expanded(
+                                child: StatBlock(
+                                    value: '$overBudget', label: '超预算')),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -198,23 +206,23 @@ class _ChapterOutlineScreenState extends ConsumerState<ChapterOutlineScreen> {
         await context.push('/p/${widget.projectId}/import-outline');
       case 'budget':
         setState(() => _busy = true);
-        final count =
-            await ref.read(databaseProvider).distributeWordBudget(widget.projectId);
+        final count = await ref
+            .read(repositoryProvider)
+            .distributeWordBudget(widget.projectId);
         if (!mounted) return;
         setState(() => _busy = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              count == 0
-                  ? '先在项目设置里填目标字数'
-                  : '已给 $count 章写上字数预算',
+              count == 0 ? '先在项目设置里填目标字数' : '已给 $count 章写上字数预算',
             ),
           ),
         );
       case 'backfill':
         setState(() => _busy = true);
-        final count =
-            await ref.read(databaseProvider).backfillSummaries(widget.projectId);
+        final count = await ref
+            .read(repositoryProvider)
+            .backfillSummaries(widget.projectId);
         if (!mounted) return;
         setState(() => _busy = false);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -291,7 +299,9 @@ class _OutlineTile extends StatelessWidget {
           color: context.surface,
           borderRadius: BorderRadius.circular(Radii.sm),
           border: Border.all(
-            color: card.hasContent ? context.border : context.border.withValues(alpha: 0.6),
+            color: card.hasContent
+                ? context.border
+                : context.border.withValues(alpha: 0.6),
           ),
         ),
         child: InkWell(
@@ -329,7 +339,8 @@ class _OutlineTile extends StatelessWidget {
                     Container(
                       width: 7,
                       height: 7,
-                      decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+                      decoration: BoxDecoration(
+                          color: statusColor, shape: BoxShape.circle),
                     ),
                     const SizedBox(width: 6),
                     Text(
@@ -342,7 +353,8 @@ class _OutlineTile extends StatelessWidget {
                 if (!card.hasContent)
                   Text(
                     '还没有章纲 —— 点一下补「目标 / 冲突 / 钩子」',
-                    style: context.texts.bodySmall?.copyWith(color: context.muted),
+                    style:
+                        context.texts.bodySmall?.copyWith(color: context.muted),
                   )
                 else ...[
                   if (card.goal.isNotEmpty)
@@ -381,7 +393,8 @@ class _OutlineTile extends StatelessWidget {
                           color: Mo.gold,
                         ),
                       if (card.pov.isNotEmpty)
-                        TagPill(label: card.pov, icon: Icons.visibility_outlined),
+                        TagPill(
+                            label: card.pov, icon: Icons.visibility_outlined),
                     ],
                   ),
                 ],

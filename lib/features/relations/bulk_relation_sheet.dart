@@ -1,8 +1,9 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 
@@ -127,7 +128,8 @@ class _BulkRelationSheetState extends ConsumerState<_BulkRelationSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('将建立 ${others.length} 条关系', style: context.texts.titleMedium),
+                      Text('将建立 ${others.length} 条关系',
+                          style: context.texts.titleMedium),
                       const SizedBox(height: 6),
                       Text(
                         others
@@ -179,7 +181,7 @@ class _BulkRelationSheetState extends ConsumerState<_BulkRelationSheet> {
 
   Future<void> _commit() async {
     setState(() => _saving = true);
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     for (final id in widget.entityIds) {
       if (id == _center) continue;
       await db.upsertRelation(
@@ -196,7 +198,8 @@ class _BulkRelationSheetState extends ConsumerState<_BulkRelationSheet> {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({required this.label, required this.selected, required this.onTap});
+  const _Chip(
+      {required this.label, required this.selected, required this.onTap});
 
   final String label;
   final bool selected;
@@ -212,7 +215,8 @@ class _Chip extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? base.withValues(alpha: 0.13) : context.sunken,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: selected ? base.withValues(alpha: 0.42) : context.border),
+          border: Border.all(
+              color: selected ? base.withValues(alpha: 0.42) : context.border),
         ),
         child: Text(
           label,

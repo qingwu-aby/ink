@@ -5,7 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
+
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
 import '../../core/theme/entity_kind_visuals.dart';
@@ -267,7 +268,7 @@ class _CandidatesScreenState extends ConsumerState<CandidatesScreen> {
         await _acceptOne(candidate);
       } else {
         await ref
-            .read(databaseProvider)
+            .read(repositoryProvider)
             .setCandidateStatus(candidate.id, 'rejected');
         if (!mounted) return;
         _toast('已拒绝这条候选');
@@ -296,7 +297,7 @@ class _CandidatesScreenState extends ConsumerState<CandidatesScreen> {
           await _acceptOne(candidate, silent: true);
         } else {
           await ref
-              .read(databaseProvider)
+              .read(repositoryProvider)
               .setCandidateStatus(candidate.id, 'rejected');
         }
         done++;
@@ -318,7 +319,7 @@ class _CandidatesScreenState extends ConsumerState<CandidatesScreen> {
   /// 接受一条候选：实体去重后建档，关系需要两端都已存在。
   Future<void> _acceptOne(ExtractionCandidate candidate,
       {bool silent = false}) async {
-    final db = ref.read(databaseProvider);
+    final db = ref.read(repositoryProvider);
     final payload = CandidatePayload.parse(
       candidate.kind,
       candidate.payload,

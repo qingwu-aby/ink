@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 import '../../domain/lint/lint_engine.dart';
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
@@ -21,19 +21,24 @@ class OverviewScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final project = ref.watch(projectProvider(projectId)).value;
-    final stats = ref.watch(statsProvider(projectId)).value ?? ProjectStats.empty;
+    final stats =
+        ref.watch(statsProvider(projectId)).value ?? ProjectStats.empty;
     final lint = ref.watch(lintProvider(projectId)).value;
     final chapters = ref.watch(chaptersProvider(projectId)).value ?? const [];
-    final foreshadows = ref.watch(foreshadowsProvider(projectId)).value ?? const [];
+    final foreshadows =
+        ref.watch(foreshadowsProvider(projectId)).value ?? const [];
 
     final wide = MediaQuery.sizeOf(context).width >= 900;
-    final sortedChapters = [...chapters]..sort((a, b) => b.index.compareTo(a.index));
+    final sortedChapters = [...chapters]
+      ..sort((a, b) => b.index.compareTo(a.index));
     final recent = sortedChapters.take(3).toList();
     final openHooks = foreshadows
         .where((f) => f.resolvedChapter == null && f.status != 'abandoned')
         .take(4)
         .toList();
-    final progress = project != null && project.wordGoal > 0 ? stats.wordCount / project.wordGoal : 0.0;
+    final progress = project != null && project.wordGoal > 0
+        ? stats.wordCount / project.wordGoal
+        : 0.0;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
@@ -45,7 +50,8 @@ class OverviewScreen extends ConsumerWidget {
           wordCount: stats.wordCount,
           goal: project?.wordGoal ?? 0,
           progress: progress,
-          onGraph: () => ref.read(projectTabProvider(projectId)).value = kTabGraph,
+          onGraph: () =>
+              ref.read(projectTabProvider(projectId)).value = kTabGraph,
           onContinue: () {
             if (sortedChapters.isNotEmpty) {
               context.push('/p/$projectId/chapter/${sortedChapters.first.id}');
@@ -90,8 +96,9 @@ class OverviewScreen extends ConsumerWidget {
                               minimumSize: const Size(0, 24),
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
-                            onPressed: () =>
-                                ref.read(projectTabProvider(projectId)).value = kTabLint,
+                            onPressed: () => ref
+                                .read(projectTabProvider(projectId))
+                                .value = kTabLint,
                             child: const Text('查看校对报告 →'),
                           ),
                         ],
@@ -161,7 +168,8 @@ class OverviewScreen extends ConsumerWidget {
         SectionCard(
           title: '最近写到的',
           action: TextButton(
-            onPressed: () => ref.read(projectTabProvider(projectId)).value = kTabChapters,
+            onPressed: () =>
+                ref.read(projectTabProvider(projectId)).value = kTabChapters,
             child: const Text('全部'),
           ),
           child: recent.isEmpty
@@ -174,7 +182,8 @@ class OverviewScreen extends ConsumerWidget {
                     for (var i = 0; i < recent.length; i++) ...[
                       if (i > 0) Divider(color: context.border, height: 20),
                       InkWell(
-                        onTap: () => context.push('/p/$projectId/chapter/${recent[i].id}'),
+                        onTap: () => context
+                            .push('/p/$projectId/chapter/${recent[i].id}'),
                         child: Row(
                           children: [
                             Text(
@@ -188,13 +197,16 @@ class OverviewScreen extends ConsumerWidget {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                recent[i].title.isEmpty ? '第 ${recent[i].index} 章' : recent[i].title,
+                                recent[i].title.isEmpty
+                                    ? '第 ${recent[i].index} 章'
+                                    : recent[i].title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: context.texts.bodyLarge,
                               ),
                             ),
-                            Text('${formatCount(recent[i].wordCount)} 字', style: context.texts.labelSmall),
+                            Text('${formatCount(recent[i].wordCount)} 字',
+                                style: context.texts.labelSmall),
                           ],
                         ),
                       ),
@@ -234,12 +246,14 @@ class OverviewScreen extends ConsumerWidget {
                               child: Text(
                                 hook.hook,
                                 style: context.texts.bodyMedium?.copyWith(
-                                  color: Theme.of(context).colorScheme.onSurface,
+                                  color:
+                                      Theme.of(context).colorScheme.onSurface,
                                 ),
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Text('第 ${hook.plantedChapter} 章', style: context.texts.labelSmall),
+                            Text('第 ${hook.plantedChapter} 章',
+                                style: context.texts.labelSmall),
                           ],
                         ),
                       ),
@@ -296,16 +310,20 @@ class _Hero extends StatelessWidget {
         children: [
           Row(
             children: [
-              if (genre.isNotEmpty) TagPill(label: genre, icon: Icons.local_offer_outlined),
+              if (genre.isNotEmpty)
+                TagPill(label: genre, icon: Icons.local_offer_outlined),
               const Spacer(),
               Text(
-                goal > 0 ? '${formatCount(wordCount)} / ${formatCount(goal)} 字' : '${formatCount(wordCount)} 字',
+                goal > 0
+                    ? '${formatCount(wordCount)} / ${formatCount(goal)} 字'
+                    : '${formatCount(wordCount)} 字',
                 style: context.texts.labelMedium,
               ),
             ],
           ),
           const SizedBox(height: 10),
-          Text(title.isEmpty ? '未命名' : title, style: context.texts.displaySmall),
+          Text(title.isEmpty ? '未命名' : title,
+              style: context.texts.displaySmall),
           if (synopsis.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
@@ -353,15 +371,22 @@ class _StatsCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(child: StatBlock(value: '${stats.chapterCount}', label: '章节')),
-              Expanded(child: StatBlock(value: '${stats.entityCount}', label: '实体')),
+              Expanded(
+                  child:
+                      StatBlock(value: '${stats.chapterCount}', label: '章节')),
+              Expanded(
+                  child: StatBlock(value: '${stats.entityCount}', label: '实体')),
             ],
           ),
           const SizedBox(height: 14),
           Row(
             children: [
-              Expanded(child: StatBlock(value: '${stats.relationCount}', label: '关系')),
-              Expanded(child: StatBlock(value: '${stats.openForeshadows}', label: '未收伏笔')),
+              Expanded(
+                  child:
+                      StatBlock(value: '${stats.relationCount}', label: '关系')),
+              Expanded(
+                  child: StatBlock(
+                      value: '${stats.openForeshadows}', label: '未收伏笔')),
             ],
           ),
         ],
@@ -386,7 +411,8 @@ class _TodayCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final words = ref.watch(dailyWordsProvider(projectId)).value ?? const <DailyWord>[];
+    final words =
+        ref.watch(dailyWordsProvider(projectId)).value ?? const <DailyWord>[];
     final goal = ref.watch(projectProvider(projectId)).value?.dailyGoal ?? 0;
     final byDay = {for (final item in words) item.day: item.words};
     final now = DateTime.now();
@@ -425,7 +451,8 @@ class _TodayCard extends ConsumerWidget {
                 child: Text('字', style: context.texts.labelSmall),
               ),
               const Spacer(),
-              Text('近 7 日 ${formatCount(week)} 字', style: context.texts.labelSmall),
+              Text('近 7 日 ${formatCount(week)} 字',
+                  style: context.texts.labelSmall),
             ],
           ),
           if (goal > 0) ...[
@@ -449,7 +476,8 @@ class _KindBars extends StatelessWidget {
     if (total == 0) {
       return Text('还没有建任何实体。', style: context.texts.bodySmall);
     }
-    final present = EntityKind.values.where((k) => (counts[k.key] ?? 0) > 0).toList();
+    final present =
+        EntityKind.values.where((k) => (counts[k.key] ?? 0) > 0).toList();
     present.sort((a, b) => (counts[b.key] ?? 0).compareTo(counts[a.key] ?? 0));
 
     return Column(
@@ -486,7 +514,6 @@ class _KindBars extends StatelessWidget {
   }
 }
 
-
 /// 概览上的「接下来写什么」：两条最值得动的空档。
 class _SuggestionsCard extends ConsumerWidget {
   const _SuggestionsCard({required this.projectId});
@@ -495,7 +522,8 @@ class _SuggestionsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref.watch(suggestionsProvider(projectId)).value ?? const <Suggestion>[];
+    final list =
+        ref.watch(suggestionsProvider(projectId)).value ?? const <Suggestion>[];
 
     return SectionCard(
       title: '接下来写什么',
@@ -523,7 +551,8 @@ class _SuggestionsCard extends ConsumerWidget {
                           width: 5,
                           height: 5,
                           decoration: BoxDecoration(
-                            color: SuggestionsScreen.colorOf(item.kind, context),
+                            color:
+                                SuggestionsScreen.colorOf(item.kind, context),
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -535,13 +564,15 @@ class _SuggestionsCard extends ConsumerWidget {
                               Text(
                                 item.title,
                                 style: context.texts.bodyMedium?.copyWith(
-                                  color: Theme.of(context).colorScheme.onSurface,
+                                  color:
+                                      Theme.of(context).colorScheme.onSurface,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 item.kind.label,
-                                style: context.texts.labelSmall?.copyWith(fontSize: 10),
+                                style: context.texts.labelSmall
+                                    ?.copyWith(fontSize: 10),
                               ),
                             ],
                           ),

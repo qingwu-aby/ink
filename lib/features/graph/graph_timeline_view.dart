@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
+import '../../app/models.dart';
 import '../../domain/taxonomy.dart';
 import '../../core/theme/entity_kind_visuals.dart';
 

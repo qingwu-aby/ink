@@ -3,7 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kedao/data/db/app_database.dart';
-import 'package:kedao/data/settings/sync_settings.dart';
+import 'package:kedao/app/settings/sync_settings.dart';
 import 'package:kedao/providers.dart';
 
 /// 订阅同步状态并记住最新值（Riverpod 3 默认 autoDispose，必须持续挂监听）。
@@ -41,7 +41,8 @@ void main() {
 
   setUp(() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
-    container = ProviderContainer(overrides: [databaseProvider.overrideWithValue(db)]);
+    container =
+        ProviderContainer(overrides: [databaseProvider.overrideWithValue(db)]);
     watcher = _Watcher(container);
   });
 
@@ -61,7 +62,8 @@ void main() {
 
   test('同步写入后，页面能读到结果与时间', () async {
     final store = SyncSettingsStore(db);
-    await store.save(const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
+    await store.save(
+        const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
     final outcome = SyncOutcome(
       created: const ['听雨录'],
       updated: const [],
@@ -87,7 +89,8 @@ void main() {
 
   test('自动同步失败会留下错误状态', () async {
     final store = SyncSettingsStore(db);
-    await store.save(const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
+    await store.save(
+        const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
     await store.markAutoError('连不上 GitHub：SocketException');
 
     final status = await watcher.waitFor((s) => s.hasError);
@@ -97,7 +100,8 @@ void main() {
 
   test('失败之后又同步成功 → 错误标记必须消掉', () async {
     final store = SyncSettingsStore(db);
-    await store.save(const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
+    await store.save(
+        const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
 
     // 先失败一次
     await store.markAutoError('连不上 GitHub：SocketException');
@@ -126,9 +130,11 @@ void main() {
 
   test('旧数据：只有错误文本没有时间戳，且已同步过 → 不当成错误', () async {
     final store = SyncSettingsStore(db);
-    await store.save(const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
+    await store.save(
+        const SyncSettings(repository: 'o/r', branch: 'main', token: 't'));
     // 模拟上一版本留下的数据：有错误文本、有成功时间，但没有错误时间
-    await db.setSetting('sync.lastAt', DateTime.utc(2026, 11, 17, 2).toIso8601String());
+    await db.setSetting(
+        'sync.lastAt', DateTime.utc(2026, 11, 17, 2).toIso8601String());
     await db.setSetting('sync.lastAutoError', '连不上 GitHub：SocketException');
 
     final status = await watcher.waitFor((s) => s.lastSyncAt != null);
