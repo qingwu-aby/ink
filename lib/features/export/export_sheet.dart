@@ -44,6 +44,8 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
     final foreshadows =
         ref.watch(foreshadowsProvider(widget.projectId)).value ??
             const <Foreshadow>[];
+    final mentions = ref.watch(mentionsProvider(widget.projectId)).value ??
+        const <Mention>[];
     final counts = ref.watch(mentionCountsProvider(widget.projectId)).value;
 
     final ready = project != null && counts != null && chapters.isNotEmpty;
@@ -164,7 +166,14 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
                 : '${entities.length} 个实体 · 2800×2000',
             busy: _busy == 'png',
             enabled: project != null && entities.isNotEmpty && counts != null,
-            onTap: () => _runPng(project!, entities, relations, counts!),
+            onTap: () => _runPng(
+              project!,
+              entities,
+              relations,
+              counts!,
+              chapters,
+              mentions,
+            ),
           ),
           const SizedBox(height: 20),
           Text(
@@ -206,6 +215,8 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
     List<Entity> entities,
     List<Relation> relations,
     Map<int, int> counts,
+    List<Chapter> chapters,
+    List<Mention> mentions,
   ) async {
     setState(() => _busy = 'png');
     try {
@@ -214,6 +225,8 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
         relations: relations,
         mentionCounts: counts,
         title: project.title,
+        chapters: chapters,
+        mentions: mentions,
         dark: Theme.of(context).brightness == Brightness.dark,
       );
       await _save(ExportFile(

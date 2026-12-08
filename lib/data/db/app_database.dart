@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../core/utils/ids.dart';
+import '../../domain/outline/book_digest.dart';
+import '../../domain/outline/chapter_digest.dart';
 import '../../domain/search/paragraph_splitter.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
@@ -80,6 +82,139 @@ class ProjectStats {
   );
 }
 
+/// 章纲总览里的一行：章节自身的信息 + 这一章的章纲（可能还没写）。
+class ChapterOutlineCard {
+  const ChapterOutlineCard({
+    required this.chapterId,
+    required this.index,
+    required this.title,
+    required this.status,
+    required this.wordCount,
+    this.goal = '',
+    this.conflict = '',
+    this.hook = '',
+    this.payoff = '',
+    this.pov = '',
+    this.summary = '',
+    this.note = '',
+    this.wordBudget = 0,
+    this.source = '',
+    this.hasOutline = false,
+  });
+
+  final int chapterId;
+  final int index;
+  final String title;
+  final String status;
+  final int wordCount;
+  final String goal;
+  final String conflict;
+  final String hook;
+  final String payoff;
+  final String pov;
+  final String summary;
+  final String note;
+  final int wordBudget;
+  final String source;
+
+  /// 有没有落到 chapter_outlines 里的行（有行但字段全空也算 true）
+  final bool hasOutline;
+
+  /// 是否写了真正有用的内容（目标/冲突/钩子/概要任一非空）
+  bool get hasContent =>
+      goal.trim().isNotEmpty ||
+      conflict.trim().isNotEmpty ||
+      hook.trim().isNotEmpty ||
+      payoff.trim().isNotEmpty ||
+      summary.trim().isNotEmpty;
+
+  bool get hasHook => hook.trim().isNotEmpty;
+
+  /// 预算进度（0..1+），没设预算时返回 0
+  double get budgetProgress => wordBudget <= 0 ? 0 : wordCount / wordBudget;
+
+  /// 超预算：正文比预算多出 40% 以上
+  bool get overBudget => wordBudget > 0 && wordCount > wordBudget * 1.4;
+
+  /// 明显没写够：正文不到预算的一半（且这一章已经标记为完成）
+  bool get underBudget =>
+      wordBudget > 0 && status == 'done' && wordCount < wordBudget * 0.5;
+}
+
+/// 总纲里的一卷：卷自身的设定 + 它底下章节的聚合。
+class VolumeCard {
+  const VolumeCard({
+    required this.id,
+    required this.index,
+    required this.title,
+    this.goal = '',
+    this.summary = '',
+    this.status = 'planned',
+    this.wordBudget = 0,
+    this.chapterCount = 0,
+    this.writtenCount = 0,
+    this.wordCount = 0,
+    this.firstChapter = 0,
+    this.lastChapter = 0,
+    this.expectedChaptersMin = 0,
+    this.expectedChaptersMax = 0,
+    this.realmSpan = '',
+  });
+
+  final int id;
+  final int index;
+  final String title;
+  final String goal;
+  final String summary;
+  final String status;
+  final int wordBudget;
+
+  /// 预期章数区间（0 = 没定）。导入书级总纲时从「约 25—30 章」这类写法解析出来。
+  final int expectedChaptersMin;
+  final int expectedChaptersMax;
+
+  /// 境界跃迁，例：蕴灵 → 铭印（自由文本，不建枚举）
+  final String realmSpan;
+
+  /// 这一卷底下的章数
+  final int chapterCount;
+
+  /// 已经写了正文字数的章数
+  final int writtenCount;
+  final int wordCount;
+
+  /// 卷内最小/最大章序（0 = 卷里还没有章）
+  final int firstChapter;
+  final int lastChapter;
+
+  /// 标题，空的时候给个「第 N 卷」
+  String get displayTitle => title.trim().isEmpty ? '第 $index 卷' : title;
+
+  /// 预算进度；没设预算返回 0
+  double get budgetProgress => wordBudget <= 0 ? 0 : wordCount / wordBudget;
+
+  bool get hasExpectedChapters =>
+      expectedChaptersMin > 0 || expectedChaptersMax > 0;
+
+  /// 「约 25–30 章」；没设区间返回空串
+  String get expectedChaptersLabel {
+    final min = expectedChaptersMin;
+    final max = expectedChaptersMax;
+    if (min > 0 && max > 0) {
+      return min == max ? '约 $min 章' : '约 $min–$max 章';
+    }
+    if (max > 0) return '不超过 $max 章';
+    if (min > 0) return '至少 $min 章';
+    return '';
+  }
+
+  /// 章数超出预期上限（上限为 0 时不检查）
+  bool get overExpectedChapters =>
+      expectedChaptersMax > 0 && chapterCount > expectedChaptersMax;
+
+  bool get isEmpty => chapterCount == 0;
+}
+
 /// 一次 AI 审校给出的问题（还没落库前的形状）。
 class AiFinding {
   const AiFinding({
@@ -134,6 +269,9 @@ class ExtractionCandidateDraft {
     Plotlines,
     PlotlineBeats,
     EntityFacts,
+    ChapterOutlines,
+    Volumes,
+    BookPlans,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -151,7 +289,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 10;
 
   /// FTS5 是否可用。极少数裁剪过的 sqlite 构建没有 FTS5，此时检索退回 LIKE。
   bool _ftsAvailable = false;
@@ -217,6 +355,24 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(foreshadows, foreshadows.updatedAt);
             await _ensureParagraphFts();
           }
+          // v8：章纲（每章一张目标/冲突/钩子/预算卡）
+          if (from < 8) {
+            await m.createTable(chapterOutlines);
+          }
+          // v9：全书总纲 + 卷（总纲 → 卷 → 章 的三层结构）
+          if (from < 9) {
+            await m.createTable(bookPlans);
+            await m.createTable(volumes);
+            await m.addColumn(chapters, chapters.volumeId);
+          }
+          // v10：卷的预期章数区间与境界跃迁（导入书级总纲时一并落库）
+          if (from < 10) {
+            // 从 v1 一路升上来的库，v9 的 createTable(volumes) 已经按当前表定义
+            // 建好了这三列，这里再 ALTER 会报 duplicate column，所以先看列存不存在。
+            await _addColumnIfMissing(m, volumes, volumes.expectedChaptersMin);
+            await _addColumnIfMissing(m, volumes, volumes.expectedChaptersMax);
+            await _addColumnIfMissing(m, volumes, volumes.realmSpan);
+          }
           // 补号必须放在所有加列之后：ensureSyncIds 会按当前表结构（含 v7 新列）
           // 去读 projects，提前跑会撞上「列不存在」。
           await ensureSyncIds();
@@ -234,6 +390,25 @@ class AppDatabase extends _$AppDatabase {
           }
         },
       );
+
+  /// 加列前先查一下列是否已经存在。
+  ///
+  /// 迁移脚本按版本顺序执行，但「早版本用 createTable 建表」时用的是**当前**
+  /// 表定义，表里可能已经带上了后面版本才 ALTER 的列；不查直接 addColumn
+  /// 会在 v1 → 最新 这种跨版本升级里报 duplicate column。
+  Future<void> _addColumnIfMissing<T extends Table, D extends Object>(
+    Migrator m,
+    TableInfo<T, D> table,
+    GeneratedColumn<D> column,
+  ) async {
+    final rows = await customSelect(
+      'PRAGMA table_info("${table.actualTableName}")',
+    ).get();
+    final exists = rows.any((row) => row.read<String>('name') == column.name);
+    if (!exists) {
+      await m.addColumn(table, column);
+    }
+  }
 
   /// 段落全文索引（FTS5 trigram）。
   ///
@@ -503,6 +678,7 @@ class AppDatabase extends _$AppDatabase {
     required int projectId,
     required String title,
     String body = '',
+    int? volumeId,
   }) async {
     final index = await nextChapterIndex(projectId);
     final chapterId = await into(chapters).insert(
@@ -512,6 +688,7 @@ class AppDatabase extends _$AppDatabase {
         title: Value(title),
         body: Value(body),
         wordCount: Value(_count(body)),
+        volumeId: Value(volumeId),
       ),
     );
     await touchProject(projectId);
@@ -1100,6 +1277,364 @@ class AppDatabase extends _$AppDatabase {
         );
       }
     });
+  }
+
+  // ───────────────────────────── 章纲 ─────────────────────────────
+
+  Stream<ChapterOutline?> watchOutline(int chapterId) => (select(chapterOutlines)
+        ..where((t) => t.chapterId.equals(chapterId)))
+      .watchSingleOrNull();
+
+  Future<ChapterOutline?> outlineOf(int chapterId) => (select(chapterOutlines)
+        ..where((t) => t.chapterId.equals(chapterId)))
+      .getSingleOrNull();
+
+  Future<List<ChapterOutline>> outlinesOf(int projectId) =>
+      (select(chapterOutlines)..where((t) => t.projectId.equals(projectId))).get();
+
+  /// 章纲总览：每章一行，连带章节标题/状态/字数，没写章纲的章也在列表里
+  ///（hasOutline = false），这样「哪几章还没排」一眼看得出来。
+  Stream<List<ChapterOutlineCard>> watchOutlineCards(int projectId) =>
+      _outlineCardQuery(projectId).watch();
+
+  Future<List<ChapterOutlineCard>> outlineCardsOf(int projectId) =>
+      _outlineCardQuery(projectId).get();
+
+  Selectable<ChapterOutlineCard> _outlineCardQuery(int projectId) =>
+      customSelect(
+        'SELECT c.id AS chapter_id, c."index" AS idx, c.title AS title, '
+        'c.status AS status, c.word_count AS word_count, '
+        "COALESCE(o.goal, '') AS goal, COALESCE(o.conflict, '') AS conflict, "
+        "COALESCE(o.hook, '') AS hook, COALESCE(o.payoff, '') AS payoff, "
+        "COALESCE(o.pov, '') AS pov, COALESCE(o.summary, '') AS summary, "
+        "COALESCE(o.note, '') AS note, COALESCE(o.word_budget, 0) AS word_budget, "
+        "COALESCE(o.source, '') AS source, o.id IS NOT NULL AS has_outline "
+        'FROM chapters c LEFT JOIN chapter_outlines o ON o.chapter_id = c.id '
+        'WHERE c.project_id = ? ORDER BY c."index"',
+        variables: [Variable.withInt(projectId)],
+        readsFrom: {chapters, chapterOutlines},
+      ).map(
+        (row) => ChapterOutlineCard(
+          chapterId: row.read<int>('chapter_id'),
+          index: row.read<int>('idx'),
+          title: row.read<String>('title'),
+          status: row.read<String>('status'),
+          wordCount: row.read<int>('word_count'),
+          goal: row.read<String>('goal'),
+          conflict: row.read<String>('conflict'),
+          hook: row.read<String>('hook'),
+          payoff: row.read<String>('payoff'),
+          pov: row.read<String>('pov'),
+          summary: row.read<String>('summary'),
+          note: row.read<String>('note'),
+          wordBudget: row.read<int>('word_budget'),
+          source: row.read<String>('source'),
+          hasOutline: row.read<int?>('has_outline') == 1,
+        ),
+      );
+
+  /// 写一张章纲。参数传 null = 这一项不动（方便「只补概要」这类局部更新）。
+  Future<void> saveOutline({
+    required int projectId,
+    required int chapterId,
+    String? goal,
+    String? conflict,
+    String? hook,
+    String? payoff,
+    String? pov,
+    int? wordBudget,
+    String? summary,
+    String? note,
+    String source = 'manual',
+  }) async {
+    final existing = await outlineOf(chapterId);
+    final values = ChapterOutlinesCompanion(
+      projectId: Value(projectId),
+      chapterId: Value(chapterId),
+      goal: goal == null ? const Value.absent() : Value(goal),
+      conflict: conflict == null ? const Value.absent() : Value(conflict),
+      hook: hook == null ? const Value.absent() : Value(hook),
+      payoff: payoff == null ? const Value.absent() : Value(payoff),
+      pov: pov == null ? const Value.absent() : Value(pov),
+      wordBudget: wordBudget == null ? const Value.absent() : Value(wordBudget),
+      summary: summary == null ? const Value.absent() : Value(summary),
+      note: note == null ? const Value.absent() : Value(note),
+      source: Value(source),
+      updatedAt: Value(DateTime.now()),
+    );
+    if (existing == null) {
+      await into(chapterOutlines).insert(values);
+    } else {
+      await (update(chapterOutlines)..where((t) => t.id.equals(existing.id)))
+          .write(values);
+    }
+  }
+
+  Future<void> deleteOutline(int chapterId) =>
+      (delete(chapterOutlines)..where((t) => t.chapterId.equals(chapterId))).go();
+
+  /// 从正文回填概要：确定性截取（首句 + 末句），不调 AI、不联网。
+  /// 返回实际写入的条数。
+  Future<int> backfillSummaries(int projectId, {bool onlyEmpty = true}) async {
+    final chapters = await chaptersOf(projectId);
+    final existing = {
+      for (final row in await outlinesOf(projectId)) row.chapterId: row,
+    };
+    var written = 0;
+    for (final chapter in chapters) {
+      if (chapter.body.trim().isEmpty) continue;
+      final current = existing[chapter.id];
+      if (onlyEmpty && (current?.summary.isNotEmpty ?? false)) continue;
+      final summary = ChapterDigest.summarize(chapter.body);
+      if (summary.isEmpty || summary == current?.summary) continue;
+      await saveOutline(
+        projectId: projectId,
+        chapterId: chapter.id,
+        summary: summary,
+        source: current?.source == 'manual' ? 'manual' : 'digest',
+      );
+      written++;
+    }
+    return written;
+  }
+
+  /// 把全书字数目标均分到每一章，作为字数预算的起点。
+  /// 返回实际写入的章数（项目没设字数目标时返回 0）。
+  Future<int> distributeWordBudget(int projectId) async {
+    final project = await getProject(projectId);
+    final goal = project?.wordGoal ?? 0;
+    final chapters = await chaptersOf(projectId);
+    if (goal <= 0 || chapters.isEmpty) return 0;
+    final budget = (goal / chapters.length).round();
+    for (final chapter in chapters) {
+      await saveOutline(
+        projectId: projectId,
+        chapterId: chapter.id,
+        wordBudget: budget,
+      );
+    }
+    return chapters.length;
+  }
+
+  // ───────────────────────────── 总纲 / 卷 ─────────────────────────────
+  //
+  // 三层结构：总纲（BookPlans）→ 卷（Volumes）→ 章（Chapters → ChapterOutlines）。
+  // 写作时从上往下拆，写完从下往上回填，所以这两组方法的形状是对称的。
+
+  Stream<BookPlan?> watchBookPlan(int projectId) => (select(bookPlans)
+        ..where((t) => t.projectId.equals(projectId)))
+      .watchSingleOrNull();
+
+  Future<BookPlan?> bookPlanOf(int projectId) => (select(bookPlans)
+        ..where((t) => t.projectId.equals(projectId)))
+      .getSingleOrNull();
+
+  /// 写总纲。参数传 null = 这一项不动。
+  Future<void> saveBookPlan({
+    required int projectId,
+    String? logline,
+    String? theme,
+    String? premise,
+    String? mainArc,
+    String? ending,
+    String? tone,
+    String? notes,
+    String source = 'manual',
+  }) async {
+    final existing = await bookPlanOf(projectId);
+    final values = BookPlansCompanion(
+      projectId: Value(projectId),
+      logline: logline == null ? const Value.absent() : Value(logline),
+      theme: theme == null ? const Value.absent() : Value(theme),
+      premise: premise == null ? const Value.absent() : Value(premise),
+      mainArc: mainArc == null ? const Value.absent() : Value(mainArc),
+      ending: ending == null ? const Value.absent() : Value(ending),
+      tone: tone == null ? const Value.absent() : Value(tone),
+      notes: notes == null ? const Value.absent() : Value(notes),
+      source: Value(source),
+      updatedAt: Value(DateTime.now()),
+    );
+    if (existing == null) {
+      await into(bookPlans).insert(values);
+    } else {
+      await (update(bookPlans)..where((t) => t.id.equals(existing.id)))
+          .write(values);
+    }
+    await touchProject(projectId);
+  }
+
+  Stream<List<Volume>> watchVolumes(int projectId) => (select(volumes)
+        ..where((t) => t.projectId.equals(projectId))
+        ..orderBy([(t) => OrderingTerm(expression: t.index)]))
+      .watch();
+
+  Future<List<Volume>> volumesOf(int projectId) => (select(volumes)
+        ..where((t) => t.projectId.equals(projectId))
+        ..orderBy([(t) => OrderingTerm(expression: t.index)]))
+      .get();
+
+  Future<Volume?> volumeOf(int id) =>
+      (select(volumes)..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  /// 新建一卷，卷序接在最后一卷后面。
+  Future<int> createVolume({
+    required int projectId,
+    String title = '',
+    String goal = '',
+    String summary = '',
+    int wordBudget = 0,
+    int expectedChaptersMin = 0,
+    int expectedChaptersMax = 0,
+    String realmSpan = '',
+  }) async {
+    final row = await customSelect(
+      'SELECT COALESCE(MAX("index"), 0) AS idx FROM volumes WHERE project_id = ?',
+      variables: [Variable.withInt(projectId)],
+      readsFrom: {volumes},
+    ).getSingle();
+    final index = (row.read<int?>('idx') ?? 0) + 1;
+    final id = await into(volumes).insert(
+      VolumesCompanion.insert(
+        projectId: projectId,
+        index: index,
+        title: Value(title),
+        goal: Value(goal),
+        summary: Value(summary),
+        wordBudget: Value(wordBudget),
+        expectedChaptersMin: Value(expectedChaptersMin),
+        expectedChaptersMax: Value(expectedChaptersMax),
+        realmSpan: Value(realmSpan),
+      ),
+    );
+    await touchProject(projectId);
+    return id;
+  }
+
+  Future<void> updateVolume(Volume row) async {
+    await (update(volumes)..where((t) => t.id.equals(row.id)))
+        .write(row.copyWith(updatedAt: Value(DateTime.now())));
+    await touchProject(row.projectId);
+  }
+
+  /// 卷排序：按传入的 id 顺序重写卷序（从 1 开始）。
+  ///
+  /// 表上有 `(project_id, index)` 唯一约束，所以直接原地换号会撞键
+  /// （把第 3 卷改成 1 时，第 1 卷还没让位）。先整批挪到负数占位，再落回正序。
+  Future<void> reorderVolumes(int projectId, List<int> orderedIds) async {
+    await transaction(() async {
+      for (final (i, id) in orderedIds.indexed) {
+        await (update(volumes)..where((t) => t.id.equals(id))).write(
+          VolumesCompanion(index: Value(-(i + 1))),
+        );
+      }
+      for (final (i, id) in orderedIds.indexed) {
+        await (update(volumes)..where((t) => t.id.equals(id))).write(
+          VolumesCompanion(
+            index: Value(i + 1),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      }
+    });
+    await touchProject(projectId);
+  }
+
+  /// 删一卷：先把卷里的章挪回「未分卷」，再删卷——正文一章都不能丢。
+  Future<void> deleteVolume(int id) async {
+    final row = await volumeOf(id);
+    if (row == null) return;
+    await transaction(() async {
+      await (update(chapters)..where((t) => t.volumeId.equals(id)))
+          .write(ChaptersCompanion(volumeId: Value<int?>(null)));
+      await (delete(volumes)..where((t) => t.id.equals(id))).go();
+    });
+    await touchProject(row.projectId);
+  }
+
+  /// 批量归档：把章节归到某一卷（volumeId 传 null = 收回「未分卷」）。
+  Future<void> assignChaptersToVolume({
+    required int projectId,
+    required List<int> chapterIds,
+    int? volumeId,
+  }) async {
+    if (chapterIds.isEmpty) return;
+    await (update(chapters)..where((t) => t.id.isIn(chapterIds))).write(
+      ChaptersCompanion(
+        volumeId: Value(volumeId),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+    await touchProject(projectId);
+  }
+
+  /// 总纲里的卷卡片：卷自身设定 + 底下章节的计数/字数/章序区间。
+  Stream<List<VolumeCard>> watchVolumeCards(int projectId) =>
+      _volumeCardQuery(projectId).watch();
+
+  Future<List<VolumeCard>> volumeCardsOf(int projectId) =>
+      _volumeCardQuery(projectId).get();
+
+  Selectable<VolumeCard> _volumeCardQuery(int projectId) => customSelect(
+        'SELECT v.id AS id, v."index" AS idx, v.title AS title, '
+        "COALESCE(v.goal, '') AS goal, COALESCE(v.summary, '') AS summary, "
+        'v.status AS status, v.word_budget AS word_budget, '
+        'v.expected_chapters_min AS expected_min, '
+        'v.expected_chapters_max AS expected_max, '
+        "COALESCE(v.realm_span, '') AS realm_span, "
+        'COUNT(c.id) AS chapter_count, '
+        'COALESCE(SUM(CASE WHEN LENGTH(TRIM(c.body)) > 0 THEN 1 ELSE 0 END), 0) '
+        'AS written_count, '
+        'COALESCE(SUM(c.word_count), 0) AS word_count, '
+        'COALESCE(MIN(c."index"), 0) AS first_chapter, '
+        'COALESCE(MAX(c."index"), 0) AS last_chapter '
+        'FROM volumes v LEFT JOIN chapters c ON c.volume_id = v.id '
+        'WHERE v.project_id = ? GROUP BY v.id ORDER BY v."index"',
+        variables: [Variable.withInt(projectId)],
+        readsFrom: {volumes, chapters},
+      ).map(
+        (row) => VolumeCard(
+          id: row.read<int>('id'),
+          index: row.read<int>('idx'),
+          title: row.read<String>('title'),
+          goal: row.read<String>('goal'),
+          summary: row.read<String>('summary'),
+          status: row.read<String>('status'),
+          wordBudget: row.read<int>('word_budget'),
+          expectedChaptersMin: row.read<int>('expected_min'),
+          expectedChaptersMax: row.read<int>('expected_max'),
+          realmSpan: row.read<String>('realm_span'),
+          chapterCount: row.read<int>('chapter_count'),
+          writtenCount: row.read<int>('written_count'),
+          wordCount: row.read<int>('word_count'),
+          firstChapter: row.read<int>('first_chapter'),
+          lastChapter: row.read<int>('last_chapter'),
+        ),
+      );
+
+  /// 从本卷各章的概要汇总出卷概要：确定性拼接，不调 AI、不联网。
+  /// 只补空的卷（onlyEmpty = true 时不覆盖手写的卷概要）。返回写入的卷数。
+  Future<int> backfillVolumeSummaries(int projectId, {bool onlyEmpty = true}) async {
+    final rows = await volumesOf(projectId);
+    if (rows.isEmpty) return 0;
+    final cards = await outlineCardsOf(projectId);
+    final chapters = await chaptersOf(projectId);
+    final volumeOfChapter = {for (final chapter in chapters) chapter.id: chapter.volumeId};
+    var written = 0;
+    for (final volume in rows) {
+      if (onlyEmpty && volume.summary.trim().isNotEmpty) continue;
+      final summaries = [
+        for (final card in cards)
+          if (volumeOfChapter[card.chapterId] == volume.id &&
+              card.summary.trim().isNotEmpty)
+            card.summary.trim(),
+      ];
+      if (summaries.isEmpty) continue;
+      final text = BookDigest.joinSummaries(summaries);
+      if (text.isEmpty || text == volume.summary.trim()) continue;
+      await updateVolume(volume.copyWith(summary: text));
+      written++;
+    }
+    return written;
   }
 
   // ───────────────────────────── 章节历史 ─────────────────────────────

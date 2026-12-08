@@ -8,6 +8,7 @@ import '../../features/editor/chapters_screen.dart';
 import '../../features/entities/entities_screen.dart';
 import '../../features/graph/graph_screen.dart';
 import '../../features/lint/lint_screen.dart';
+import '../../features/outline/book_plan_screen.dart';
 import '../../features/project/overview_screen.dart';
 import '../../providers.dart';
 import '../export/export_sheet.dart';
@@ -21,11 +22,12 @@ final projectTabProvider =
   return notifier;
 });
 
-const kTabOverview = 0;
-const kTabGraph = 1;
-const kTabEntities = 2;
-const kTabChapters = 3;
-const kTabLint = 4;
+const kTabPlan = 0;
+const kTabOverview = 1;
+const kTabGraph = 2;
+const kTabEntities = 3;
+const kTabChapters = 4;
+const kTabLint = 5;
 
 /// 项目内的外壳：宽屏用 NavigationRail，窄屏用底部导航。
 class ProjectShell extends ConsumerWidget {
@@ -34,6 +36,7 @@ class ProjectShell extends ConsumerWidget {
   final int projectId;
 
   static const _destinations = <_Dest>[
+    _Dest('总纲', Icons.account_tree_outlined, Icons.account_tree),
     _Dest('概览', Icons.dashboard_outlined, Icons.dashboard),
     _Dest('图谱', Icons.hub_outlined, Icons.hub),
     _Dest('实体', Icons.people_outline, Icons.people),
@@ -160,6 +163,7 @@ class _Tabs extends StatelessWidget {
     return IndexedStack(
       index: index,
       children: [
+        BookPlanScreen(projectId: projectId),
         OverviewScreen(projectId: projectId),
         GraphScreen(projectId: projectId),
         EntitiesScreen(projectId: projectId),
@@ -218,6 +222,9 @@ class _ProjectMoreMenu extends StatelessWidget {
           case 'candidates':
             context.push('/p/$projectId/candidates');
             break;
+          case 'lore-import':
+            context.push('/p/$projectId/import-lore');
+            break;
           case 'heatmap':
             context.push('/p/$projectId/heatmap');
             break;
@@ -226,6 +233,12 @@ class _ProjectMoreMenu extends StatelessWidget {
             break;
           case 'import':
             context.push('/p/$projectId/import');
+            break;
+          case 'outline':
+            context.push('/p/$projectId/outline');
+            break;
+          case 'outline-import':
+            context.push('/p/$projectId/import-outline');
             break;
           case 'export':
             showExportSheet(context, projectId: projectId);
@@ -237,6 +250,7 @@ class _ProjectMoreMenu extends StatelessWidget {
       },
       itemBuilder: (_) => [
         const PopupMenuItem(value: 'stats', child: Text('写作统计')),
+        const PopupMenuItem(value: 'outline', child: Text('章纲')),
         const PopupMenuItem(value: 'scenes', child: Text('场景板')),
         const PopupMenuItem(value: 'beats', child: Text('情节线矩阵')),
         const PopupMenuItem(value: 'events', child: Text('事件时间线')),
@@ -244,11 +258,13 @@ class _ProjectMoreMenu extends StatelessWidget {
         const PopupMenuItem(value: 'review', child: Text('一致性报告')),
         const PopupMenuItem(value: 'style', child: Text('文风画像')),
         const PopupMenuItem(value: 'candidates', child: Text('AI 抽取候选')),
+        const PopupMenuItem(value: 'lore-import', child: Text('导入设定')),
         const PopupMenuItem(value: 'heatmap', child: Text('出场热力')),
         const PopupMenuItem(value: 'timeline', child: Text('关系演化')),
         if (includeFileActions) ...[
           const PopupMenuDivider(),
           const PopupMenuItem(value: 'import', child: Text('导入旧稿')),
+          const PopupMenuItem(value: 'outline-import', child: Text('导入大纲')),
           const PopupMenuItem(value: 'export', child: Text('导出')),
           const PopupMenuItem(value: 'settings', child: Text('设置')),
         ],

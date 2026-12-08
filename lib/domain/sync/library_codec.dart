@@ -5,7 +5,7 @@ import 'dart:convert';
 /// v1 → v2：新增结构化写作数据（场景卡、情节线节拍、事件、数值事实、
 /// 章节历史版本、AI 审校结果、每日字数）。所有新字段都是可选的，
 /// 所以 v1 的旧文件仍然能被 v2 读出（缺的字段按默认值补齐）。
-const int kLibraryFormatVersion = 2;
+const int kLibraryFormatVersion = 4;
 
 /// 一份完整的书库快照。这也是写进 GitHub 那个 JSON 文件的内容。
 class LibraryBundle {
@@ -97,6 +97,8 @@ class ProjectBundle {
     this.events = const [],
     this.plotlines = const [],
     this.dailyWords = const [],
+    this.volumes = const [],
+    this.bookPlan,
   });
 
   final String syncId;
@@ -125,6 +127,12 @@ class ProjectBundle {
   /// 码字日历：只有最近若干天有意义，导入时按「取较大值」合并
   final List<DailyWordBundle> dailyWords;
 
+  /// 卷：按 index 归位，章通过 [ChapterBundle.volume] 挂到卷上
+  final List<VolumeBundle> volumes;
+
+  /// 全书总纲：一本书一份
+  final BookPlanBundle? bookPlan;
+
   Map<String, dynamic> toJson() => {
         'syncId': syncId,
         'title': title,
@@ -141,6 +149,8 @@ class ProjectBundle {
         if (events.isNotEmpty) 'events': [for (final item in events) item.toJson()],
         if (plotlines.isNotEmpty) 'plotlines': [for (final item in plotlines) item.toJson()],
         if (dailyWords.isNotEmpty) 'dailyWords': [for (final item in dailyWords) item.toJson()],
+        if (volumes.isNotEmpty) 'volumes': [for (final item in volumes) item.toJson()],
+        if (bookPlan != null) 'bookPlan': bookPlan!.toJson(),
       };
 
   static ProjectBundle fromJson(Map<String, dynamic> json) => ProjectBundle(
@@ -180,6 +190,120 @@ class ProjectBundle {
           for (final raw in _list(json['dailyWords']))
             if (raw is Map) DailyWordBundle.fromJson(raw.cast<String, dynamic>()),
         ],
+        volumes: [
+          for (final raw in _list(json['volumes']))
+            if (raw is Map) VolumeBundle.fromJson(raw.cast<String, dynamic>()),
+        ],
+        bookPlan: json['bookPlan'] is Map
+            ? BookPlanBundle.fromJson((json['bookPlan'] as Map).cast<String, dynamic>())
+            : null,
+      );
+}
+
+/// 卷的同步形态，`index` 是唯一身份（章用同样的序号挂上来）。
+class VolumeBundle {
+  const VolumeBundle({
+    required this.index,
+    this.title = '',
+    this.goal = '',
+    this.summary = '',
+    this.status = 'planned',
+    this.wordBudget = 0,
+    this.expectedChaptersMin = 0,
+    this.expectedChaptersMax = 0,
+    this.realmSpan = '',
+  });
+
+  final int index;
+  final String title;
+  final String goal;
+  final String summary;
+  final String status;
+  final int wordBudget;
+
+  /// 预期章数区间（0 = 没定）；老快照没有这两个键，读出来是 0。
+  final int expectedChaptersMin;
+  final int expectedChaptersMax;
+
+  /// 境界跃迁，例：蕴灵 → 铭印
+  final String realmSpan;
+
+  Map<String, dynamic> toJson() => {
+        'index': index,
+        if (title.isNotEmpty) 'title': title,
+        if (goal.isNotEmpty) 'goal': goal,
+        if (summary.isNotEmpty) 'summary': summary,
+        if (status.isNotEmpty) 'status': status,
+        if (wordBudget > 0) 'wordBudget': wordBudget,
+        if (expectedChaptersMin > 0) 'expectedChaptersMin': expectedChaptersMin,
+        if (expectedChaptersMax > 0) 'expectedChaptersMax': expectedChaptersMax,
+        if (realmSpan.isNotEmpty) 'realmSpan': realmSpan,
+      };
+
+  static VolumeBundle fromJson(Map<String, dynamic> json) => VolumeBundle(
+        index: _int(json['index'], 1),
+        title: '${json['title'] ?? ''}',
+        goal: '${json['goal'] ?? ''}',
+        summary: '${json['summary'] ?? ''}',
+        status: '${json['status'] ?? 'planned'}',
+        wordBudget: _int(json['wordBudget'], 0),
+        expectedChaptersMin: _int(json['expectedChaptersMin'], 0),
+        expectedChaptersMax: _int(json['expectedChaptersMax'], 0),
+        realmSpan: '${json['realmSpan'] ?? ''}',
+      );
+}
+
+/// 全书总纲的同步形态。
+class BookPlanBundle {
+  const BookPlanBundle({
+    this.logline = '',
+    this.theme = '',
+    this.premise = '',
+    this.mainArc = '',
+    this.ending = '',
+    this.tone = '',
+    this.notes = '',
+    this.source = 'manual',
+  });
+
+  final String logline;
+  final String theme;
+  final String premise;
+  final String mainArc;
+  final String ending;
+  final String tone;
+  final String notes;
+  final String source;
+
+  bool get isEmpty =>
+      logline.isEmpty &&
+      theme.isEmpty &&
+      premise.isEmpty &&
+      mainArc.isEmpty &&
+      ending.isEmpty &&
+      tone.isEmpty &&
+      notes.isEmpty;
+
+  Map<String, dynamic> toJson() => {
+        if (logline.isNotEmpty) 'logline': logline,
+        if (theme.isNotEmpty) 'theme': theme,
+        if (premise.isNotEmpty) 'premise': premise,
+        if (mainArc.isNotEmpty) 'mainArc': mainArc,
+        if (ending.isNotEmpty) 'ending': ending,
+        if (tone.isNotEmpty) 'tone': tone,
+        if (notes.isNotEmpty) 'notes': notes,
+        if (source.isNotEmpty) 'source': source,
+      };
+
+  static BookPlanBundle fromJson(Map<String, dynamic> json) => BookPlanBundle(
+        logline: '${json['logline'] ?? ''}',
+        theme: '${json['theme'] ?? ''}',
+        premise: '${json['premise'] ?? ''}',
+        mainArc: '${json['mainArc'] ?? ''}',
+        ending: '${json['ending'] ?? ''}',
+        tone: '${json['tone'] ?? ''}',
+        notes: '${json['notes'] ?? ''}',
+        source: '${json['source'] ?? 'manual'}',
       );
 }
 
@@ -221,6 +345,8 @@ class ChapterBundle {
     this.scenes = const [],
     this.versions = const [],
     this.reviewIssues = const [],
+    this.outline,
+    this.volume,
   });
 
   final int index;
@@ -238,24 +364,35 @@ class ChapterBundle {
   /// AI 审校结果（含已勾掉的状态，这样换个设备也记得处理过）
   final List<ReviewIssueBundle> reviewIssues;
 
+  /// 章纲：目标 / 冲突 / 钩子 / 爽点 / 视角 / 字数预算 / 概要
+  final OutlineBundle? outline;
+
+  /// 所属卷的序号（null = 未分卷）
+  final int? volume;
+
   Map<String, dynamic> toJson() => {
         'index': index,
         'title': title,
         'status': status,
         'note': note,
         'body': body,
+        if (volume != null) 'volume': volume,
         if (scenes.isNotEmpty) 'scenes': [for (final item in scenes) item.toJson()],
         if (versions.isNotEmpty) 'versions': [for (final item in versions) item.toJson()],
         if (reviewIssues.isNotEmpty)
           'reviewIssues': [for (final item in reviewIssues) item.toJson()],
+        if (outline != null) 'outline': outline!.toJson(),
       };
 
-  static ChapterBundle fromJson(Map<String, dynamic> json) => ChapterBundle(
+  static ChapterBundle fromJson(Map<String, dynamic> json) {
+    final volume = json['volume'] == null ? 0 : _int(json['volume'], 0);
+    return ChapterBundle(
         index: _int(json['index'], 1),
         title: '${json['title'] ?? ''}',
         body: '${json['body'] ?? ''}',
         status: '${json['status'] ?? 'draft'}',
         note: '${json['note'] ?? ''}',
+        volume: volume > 0 ? volume : null,
         scenes: [
           for (final raw in _list(json['scenes']))
             if (raw is Map) SceneBundle.fromJson(raw.cast<String, dynamic>()),
@@ -268,6 +405,69 @@ class ChapterBundle {
           for (final raw in _list(json['reviewIssues']))
             if (raw is Map) ReviewIssueBundle.fromJson(raw.cast<String, dynamic>()),
         ],
+        outline: json['outline'] is Map
+            ? OutlineBundle.fromJson((json['outline'] as Map).cast<String, dynamic>())
+            : null,
+      );
+  }
+}
+
+/// 章纲的同步形态。字段全用字符串/整数，空项不落盘。
+class OutlineBundle {
+  const OutlineBundle({
+    this.goal = '',
+    this.conflict = '',
+    this.hook = '',
+    this.payoff = '',
+    this.pov = '',
+    this.wordBudget = 0,
+    this.summary = '',
+    this.note = '',
+    this.source = 'manual',
+  });
+
+  final String goal;
+  final String conflict;
+  final String hook;
+  final String payoff;
+  final String pov;
+  final int wordBudget;
+  final String summary;
+  final String note;
+  final String source;
+
+  bool get isEmpty =>
+      goal.isEmpty &&
+      conflict.isEmpty &&
+      hook.isEmpty &&
+      payoff.isEmpty &&
+      pov.isEmpty &&
+      summary.isEmpty &&
+      note.isEmpty &&
+      wordBudget == 0;
+
+  Map<String, dynamic> toJson() => {
+        if (goal.isNotEmpty) 'goal': goal,
+        if (conflict.isNotEmpty) 'conflict': conflict,
+        if (hook.isNotEmpty) 'hook': hook,
+        if (payoff.isNotEmpty) 'payoff': payoff,
+        if (pov.isNotEmpty) 'pov': pov,
+        if (wordBudget > 0) 'wordBudget': wordBudget,
+        if (summary.isNotEmpty) 'summary': summary,
+        if (note.isNotEmpty) 'note': note,
+        if (source.isNotEmpty) 'source': source,
+      };
+
+  static OutlineBundle fromJson(Map<String, dynamic> json) => OutlineBundle(
+        goal: '${json['goal'] ?? ''}',
+        conflict: '${json['conflict'] ?? ''}',
+        hook: '${json['hook'] ?? ''}',
+        payoff: '${json['payoff'] ?? ''}',
+        pov: '${json['pov'] ?? ''}',
+        wordBudget: _int(json['wordBudget'], 0),
+        summary: '${json['summary'] ?? ''}',
+        note: '${json['note'] ?? ''}',
+        source: '${json['source'] ?? 'manual'}',
       );
 }
 

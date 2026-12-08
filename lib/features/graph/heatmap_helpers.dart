@@ -7,7 +7,8 @@ library;
 
 /// 实体在矩阵里的一行所需的静态信息。
 class HeatEntityRef {
-  const HeatEntityRef({required this.id, required this.name, required this.kind});
+  const HeatEntityRef(
+      {required this.id, required this.name, required this.kind});
 
   final int id;
   final String name;
@@ -37,9 +38,7 @@ class EntityHeatRow {
   int get activeChapters => counts.where((value) => value > 0).length;
 
   /// 单章最高出场次数，用于显示「最密的一章」。
-  int get peak => counts.isEmpty
-      ? 0
-      : counts.reduce((a, b) => a > b ? a : b);
+  int get peak => counts.isEmpty ? 0 : counts.reduce((a, b) => a > b ? a : b);
 }
 
 /// 一张完整的出场热力矩阵。
@@ -58,9 +57,7 @@ class EntityHeatMatrix {
 
   int get maxCell => rows.isEmpty
       ? 0
-      : rows
-          .map((row) => row.peak)
-          .reduce((a, b) => a > b ? a : b);
+      : rows.map((row) => row.peak).reduce((a, b) => a > b ? a : b);
 
   /// 所有行加起来的总出场次数。
   int get grandTotal => rows.fold(0, (sum, row) => sum + row.total);
@@ -112,22 +109,23 @@ EntityHeatMatrix buildEntityHeatMatrix({
   final columnOf = <int, int>{
     for (var i = 0; i < chapterIds.length; i++) chapterIds[i]: i,
   };
-  final known = <int, HeatEntityRef>{for (final entity in entities) entity.id: entity};
+  final known = <int, HeatEntityRef>{
+    for (final entity in entities) entity.id: entity
+  };
 
   final cells = <int, List<int>>{};
   for (final mention in mentions) {
     if (!known.containsKey(mention.entityId)) continue;
     final column = columnOf[mention.chapterId];
     if (column == null) continue;
-    final row = cells[mention.entityId] ??=
-        List<int>.filled(chapterIds.length, 0);
+    final row =
+        cells[mention.entityId] ??= List<int>.filled(chapterIds.length, 0);
     row[column] += 1;
   }
 
   final rows = <EntityHeatRow>[];
   for (final entity in entities) {
-    final counts =
-        cells[entity.id] ?? List<int>.filled(chapterIds.length, 0);
+    final counts = cells[entity.id] ?? List<int>.filled(chapterIds.length, 0);
     final total = counts.fold(0, (sum, value) => sum + value);
     if (onlyMentioned && total == 0) continue;
     rows.add(

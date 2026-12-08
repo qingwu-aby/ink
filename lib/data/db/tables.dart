@@ -1,4 +1,4 @@
-﻿import 'package:drift/drift.dart';
+import 'package:drift/drift.dart';
 
 @DataClassName('Project')
 class Projects extends Table {
@@ -31,6 +31,12 @@ class Chapters extends Table {
   TextColumn get status => text().withDefault(const Constant('draft'))();
   IntColumn get wordCount => integer().withDefault(const Constant(0))();
   TextColumn get note => text().withDefault(const Constant(''))();
+
+  /// 归在哪一卷（总纲里的卷）。空 = 还没分卷。
+  ///
+  /// 不加外键：卷只是「更粗的分组」，删卷时把这一列清空就行，
+  /// 让章节因为删卷而连带消失（或反过来挡住删卷）都不合适。
+  IntColumn get volumeId => integer().nullable()();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
 
@@ -310,6 +316,135 @@ class EntityFacts extends Table {
   IntColumn get sinceChapter => integer().withDefault(const Constant(1))();
   TextColumn get note => text().withDefault(const Constant(''))();
   DateTimeColumn get updatedAt => dateTime().nullable()();
+}
+
+/// 章纲：一章一张的「写之前先想清楚」卡片。
+///
+/// 和场景卡（Scenes）的分工：场景卡是「本章内部怎么推进」，章纲是「本章在全书里
+/// 承担什么」——目标、冲突、章末钩子、要兑现/回收的伏笔、字数预算，以及写完后的
+/// 一行概要。章纲只和数据强相关的东西落库，正文还是写在 Chapters.body 里。
+@DataClassName('ChapterOutline')
+class ChapterOutlines extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get projectId =>
+      integer().references(Projects, #id, onDelete: KeyAction.cascade)();
+  IntColumn get chapterId =>
+      integer().references(Chapters, #id, onDelete: KeyAction.cascade)();
+
+  /// 本章目标：读者合上这章时应该知道/看到什么
+  TextColumn get goal => text().withDefault(const Constant(''))();
+
+  /// 核心冲突：谁挡着谁，为什么这章必须发生
+  TextColumn get conflict => text().withDefault(const Constant(''))();
+
+  /// 章末钩子：断章处留的悬念
+  TextColumn get hook => text().withDefault(const Constant(''))();
+
+  /// 兑现/回收：本章埋下或收掉的伏笔
+  TextColumn get payoff => text().withDefault(const Constant(''))();
+
+  /// 视角人物（多线叙事时用来防串线）
+  TextColumn get pov => text().withDefault(const Constant(''))();
+
+  /// 字数预算，0 = 不定
+  IntColumn get wordBudget => integer().withDefault(const Constant(0))();
+
+  /// 一行概要：可以是作者手写，也可以从正文确定性回填（不调 AI）
+  TextColumn get summary => text().withDefault(const Constant(''))();
+
+  /// 自由笔记：原文大纲里没归类的句子放这里，导入时不丢信息
+  TextColumn get note => text().withDefault(const Constant(''))();
+
+  /// manual = 手写，import = 文档导入，digest = 从正文回填
+  TextColumn get source => text().withDefault(const Constant('manual'))();
+  DateTimeColumn get updatedAt => dateTime().nullable()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {chapterId},
+      ];
+}
+
+/// 全书总纲：一本书一份，压着整本书的「一句话故事 + 主题 + 主线 + 结局」。
+///
+/// 它是这一堆表的总入口：卷（Volumes）从它分下来，章（Chapters）挂在卷下，
+/// 章纲（ChapterOutlines）再往下落。写作时从上往下看，写完从下往上回填。
+@DataClassName('BookPlan')
+class BookPlans extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get projectId =>
+      integer().references(Projects, #id, onDelete: KeyAction.cascade)();
+
+  /// 一句话故事：这本书到底讲什么（卖给编辑的那句）
+  TextColumn get logline => text().withDefault(const Constant(''))();
+
+  /// 主题：想说的道理，读者合上书之后剩下的那句
+  TextColumn get theme => text().withDefault(const Constant(''))();
+
+  /// 设定底色：世界观/时代/规则里最容易写崩的那一条
+  TextColumn get premise => text().withDefault(const Constant(''))();
+
+  /// 主线：主角从哪儿走到哪儿，中间最大的那根弦
+  TextColumn get mainArc => text().withDefault(const Constant(''))();
+
+  /// 结局：终点是什么，用来判断每一章是不是在往那儿走
+  TextColumn get ending => text().withDefault(const Constant(''))();
+
+  /// 基调：爽、虐、悬、暖……给全书定个口味
+  TextColumn get tone => text().withDefault(const Constant(''))();
+
+  /// 其他约束：篇幅、读者、参考书、忌讳
+  TextColumn get notes => text().withDefault(const Constant(''))();
+
+  /// manual = 作者手写；digest = 从正文/卷概要汇总生成
+  TextColumn get source => text().withDefault(const Constant('manual'))();
+  DateTimeColumn get updatedAt => dateTime().nullable()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {projectId},
+      ];
+}
+
+/// 卷：总纲和章节之间的一层。
+///
+/// 网文一本几百章，直接铺平看不出版块；卷让「第一卷：入门」这一层先立起来，
+/// 每卷有自己的目标、概要和字数预算。章节通过 `Chapters.volumeId` 归到卷下。
+@DataClassName('Volume')
+class Volumes extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get projectId =>
+      integer().references(Projects, #id, onDelete: KeyAction.cascade)();
+
+  /// 卷序（从 1 开始）
+  IntColumn get index => integer()();
+  TextColumn get title => text().withDefault(const Constant(''))();
+
+  /// 这一卷要完成什么（主角从 A 到 B、拿到什么、失去什么）
+  TextColumn get goal => text().withDefault(const Constant(''))();
+
+  /// 卷概要：可以是手写，也可以从本卷各章概要汇总回填
+  TextColumn get summary => text().withDefault(const Constant(''))();
+
+  /// planned = 只排了，writing = 在写，done = 写完
+  TextColumn get status => text().withDefault(const Constant('planned'))();
+
+  /// 本卷字数预算，0 = 不定
+  IntColumn get wordBudget => integer().withDefault(const Constant(0))();
+
+  /// 预期章数区间（0 = 没定）。网文一卷通常 25–30 章，写偏了能一眼看出来。
+  IntColumn get expectedChaptersMin => integer().withDefault(const Constant(0))();
+  IntColumn get expectedChaptersMax => integer().withDefault(const Constant(0))();
+
+  /// 境界跃迁，例：蕴灵 → 铭印。自由文本，不建枚举（每个作者的体系都不一样）。
+  TextColumn get realmSpan => text().withDefault(const Constant(''))();
+
+  DateTimeColumn get updatedAt => dateTime().nullable()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {projectId, index},
+      ];
 }
 
 /// 已删除项目的墓碑。

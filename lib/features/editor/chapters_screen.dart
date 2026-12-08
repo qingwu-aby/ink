@@ -81,6 +81,10 @@ class _ChaptersScreenState extends ConsumerState<ChaptersScreen> {
                 wordCount: stats.wordCount,
                 onForeshadow: _openForeshadow,
                 onImport: () => context.push('/p/${widget.projectId}/import'),
+                onImportOutline: () =>
+                    context.push('/p/${widget.projectId}/import-outline'),
+                onOutline: () =>
+                    context.push('/p/${widget.projectId}/outline'),
               ),
               itemCount: ordered.length,
               onReorder: (oldIndex, newIndex) =>
@@ -272,12 +276,16 @@ class _Header extends StatelessWidget {
     required this.wordCount,
     required this.onForeshadow,
     required this.onImport,
+    required this.onImportOutline,
+    required this.onOutline,
   });
 
   final int chapterCount;
   final int wordCount;
   final VoidCallback onForeshadow;
   final VoidCallback onImport;
+  final VoidCallback onImportOutline;
+  final VoidCallback onOutline;
 
   @override
   Widget build(BuildContext context) {
@@ -289,15 +297,38 @@ class _Header extends StatelessWidget {
           const SizedBox(width: 8),
           Text('· ${formatCount(wordCount)} 字', style: context.texts.bodySmall),
           const Spacer(),
-          TextButton.icon(
+          IconButton(
+            tooltip: '伏笔',
             onPressed: onForeshadow,
-            icon: const Icon(Icons.link_outlined, size: 16),
-            label: const Text('伏笔'),
+            icon: const Icon(Icons.link_outlined, size: 18),
           ),
           TextButton.icon(
-            onPressed: onImport,
-            icon: const Icon(Icons.file_download_outlined, size: 16),
-            label: const Text('导入'),
+            onPressed: onOutline,
+            icon: const Icon(Icons.checklist_rtl, size: 16),
+            label: const Text('章纲'),
+          ),
+          PopupMenuButton<String>(
+            tooltip: '导入',
+            onSelected: (value) {
+              if (value == 'text') onImport();
+              if (value == 'outline') onImportOutline();
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'text', child: Text('导入旧稿（txt/md）')),
+              PopupMenuItem(value: 'outline', child: Text('导入大纲（含 docx）')),
+            ],
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.file_download_outlined, size: 16),
+                  SizedBox(width: 4),
+                  Text('导入'),
+                  Icon(Icons.arrow_drop_down, size: 18),
+                ],
+              ),
+            ),
           ),
         ],
       ),

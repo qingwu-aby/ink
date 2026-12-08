@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -10,10 +11,14 @@ import '../../core/widgets/common.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/llm/llm_client.dart';
 import '../../domain/taxonomy.dart';
+import '../../domain/text/draft_journal.dart';
 import '../../domain/text/entity_matcher.dart';
+import '../../domain/text/smart_typing.dart';
 import '../../providers.dart';
 import '../ai/review_panel.dart';
 import '../entities/entity_sheet.dart';
+import '../outline/outline_editor_sheet.dart';
+import 'editor_structure_panel.dart';
 import 'highlight_controller.dart';
 
 /// 自动历史版本的节流：同一章 10 分钟内只留一份自动快照。
@@ -54,16 +59,42 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   EntityHighlightController? _body;
   final _title = TextEditingController();
   final _focusNode = FocusNode();
+  final _bodyScroll = ScrollController();
   Timer? _debounce;
   Chapter? _chapter;
   AppDatabase? _db;
   bool _focusMode = false;
+
+  /// 打字机模式：光标始终停在视口偏上方（约 42% 处），不用低头追字。
+  bool _typewriter = true;
+
+  /// 智能标点：输入「“」自动补「”」，输入法组字期间不插手。
+  bool _autoPair = true;
+
   bool _saving = false;
   bool _snapshotSaving = false;
   String? _peekEntityId;
 
+  /// 本次打开这一章时的字数，用来在底部显示「本次 +N 字」。
+  int? _sessionStartWords;
+  DateTime? _sessionStartAt;
+
+  /// TextField 实际排版宽度，打字机滚动要按它算光标位置。
+  double? _bodyWidth;
+
   /// 上次写自动历史版本的时间；数据库里读不到时兜底用。
   DateTime? _lastAutoVersionAt;
+
+  /// 崩溃恢复：编辑器每打字一小会儿就把全文写到磁盘，落库成功后删掉。
+  DraftJournal? _journal;
+  Timer? _journalTimer;
+  DateTime? _lastJournalWrite;
+
+  /// 上次打开这一章时在磁盘上捡到的、没进数据库的草稿。
+  DraftJournalEntry? _recoveredDraft;
+
+  /// 右侧结构面板（章纲 / 人物 / 伏笔）是否展开。
+  bool _showStructure = false;
 
   @override
   void initState() {
@@ -81,6 +112,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
     _chapter = chapter;
     _title.text = chapter.title;
+    _sessionStartWords = countWords(chapter.body);
+    _sessionStartAt = DateTime.now();
     _body = EntityHighlightController(
       matcher: EntityMatcher(entities),
       entityById: {for (final e in entities) e.id: e},
@@ -89,6 +122,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       ..text = chapter.body
       ..addListener(_onBodyChanged);
     setState(() {});
+
+    await _loadJournal(chapter);
 
     final offset = widget.initialOffset;
     if (offset != null && offset > 0 && offset <= chapter.body.length) {
@@ -100,10 +135,276 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
   }
 
+  /// 打开这一章时看看磁盘上有没有没落库的正文。
+  Future<void> _loadJournal(Chapter chapter) async {
+    try {
+      final journal = await ref.read(draftJournalProvider.future);
+      if (!mounted) return;
+      _journal = journal;
+      final entry = await journal.read(chapter.id);
+      if (!mounted || entry == null) return;
+      if (entry.body == chapter.body) {
+        // 内容一致说明上次已经保存过了，日志是多余的
+        await journal.clear(chapter.id);
+        return;
+      }
+      setState(() => _recoveredDraft = entry);
+    } catch (_) {
+      // 目录不可写/日志损坏都不该影响写作
+    }
+  }
+
+  /// 打字时把最新正文写进本地日志：最多 2 秒一笔，避免每个字符都碰磁盘。
+  void _journalize() {
+    final journal = _journal;
+    if (journal == null || _recoveredDraft != null) return;
+    final now = DateTime.now();
+    final last = _lastJournalWrite;
+    if (last == null || now.difference(last) >= const Duration(seconds: 2)) {
+      _writeJournal(journal);
+      return;
+    }
+    _journalTimer ??= Timer(
+      const Duration(seconds: 2) - now.difference(last),
+      () {
+        _journalTimer = null;
+        _writeJournal(journal);
+      },
+    );
+  }
+
+  void _writeJournal(DraftJournal journal) {
+    final chapter = _chapter;
+    final controller = _body;
+    if (chapter == null || controller == null || _recoveredDraft != null) {
+      return;
+    }
+    _lastJournalWrite = DateTime.now();
+    unawaited(journal.write(
+      chapterId: chapter.id,
+      projectId: widget.projectId,
+      body: controller.text,
+    ));
+  }
+
+  /// 用磁盘上的草稿覆盖当前正文，随后立刻落库。
+  void _restoreDraft() {
+    final draft = _recoveredDraft;
+    final controller = _body;
+    if (draft == null || controller == null) return;
+    final offset = controller.selection.isValid
+        ? controller.selection.baseOffset
+        : draft.body.length;
+    controller.value = TextEditingValue(
+      text: draft.body,
+      selection: TextSelection.collapsed(
+        offset: offset.clamp(0, draft.body.length),
+      ),
+    );
+    setState(() => _recoveredDraft = null);
+    _journalTimer?.cancel();
+    _journalTimer = null;
+    _lastJournalWrite = null;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), _persist);
+  }
+
+  /// 丢掉草稿：删掉日志，之后按数据库里的正文走。
+  Future<void> _discardDraft() async {
+    final draft = _recoveredDraft;
+    if (draft == null) return;
+    setState(() => _recoveredDraft = null);
+    _lastJournalWrite = null;
+    await _journal?.clear(draft.chapterId);
+  }
+
+  String _formatDraftTime(DateTime time) {
+    final local = time.toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${local.month}月${local.day}日 ${two(local.hour)}:${two(local.minute)}';
+  }
+
+  Widget _recoveredBanner(DraftJournalEntry draft) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: Mo.gold.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(Radii.sm),
+        border: Border.all(color: Mo.gold.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.history_toggle_off, size: 18, color: Mo.gold),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '捡到一份没落库的草稿 · ${_formatDraftTime(draft.savedAt)} · '
+              '${countWords(draft.body)} 字',
+              style: context.texts.labelMedium,
+            ),
+          ),
+          TextButton(onPressed: _restoreDraft, child: const Text('恢复')),
+          TextButton(
+            onPressed: () => unawaited(_discardDraft()),
+            child: const Text('丢弃'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _onBodyChanged() {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 800), _persist);
+    _journalize();
+    _scheduleTypewriterScroll();
     setState(() {});
+  }
+
+  TextStyle _bodyStyle() => TextStyle(
+        fontSize: _focusMode ? 18.5 : 17.5,
+        height: 1.95,
+        letterSpacing: 0.25,
+        color: Theme.of(context).colorScheme.onSurface,
+        fontFamily: Serif.family,
+        fontFamilyFallback: Serif.fallback,
+      );
+
+  void _toggleFocus() {
+    final next = !_focusMode;
+    _body?.setParagraphHighlight(next);
+    setState(() => _focusMode = next);
+    if (next) _scheduleTypewriterScroll();
+  }
+
+  /// 打字机滚动：算出光标所在行，把它稳稳放在视口 42% 高度处。
+  void _scheduleTypewriterScroll() {
+    if (!_typewriter || !_focusMode) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _applyTypewriterScroll();
+    });
+  }
+
+  void _applyTypewriterScroll() {
+    final controller = _body;
+    final width = _bodyWidth;
+    if (controller == null || width == null || width <= 8) return;
+    final selection = controller.selection;
+    if (!selection.isValid || !selection.isCollapsed) return;
+    if (!_bodyScroll.hasClients) return;
+
+    final offset = selection.baseOffset.clamp(0, controller.text.length);
+    final painter = TextPainter(
+      text: TextSpan(text: controller.text, style: _bodyStyle()),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: width);
+    final caret = painter.getOffsetForCaret(
+      TextPosition(offset: offset),
+      Rect.zero,
+    );
+    final lineHeight = painter.preferredLineHeight;
+    painter.dispose();
+
+    final position = _bodyScroll.position;
+    final target =
+        caret.dy - position.viewportDimension * 0.42 + lineHeight / 2;
+    final max = position.maxScrollExtent;
+    final clamped = target < 0 ? 0.0 : (target > max ? max : target);
+    if ((clamped - position.pixels).abs() < 8) return;
+    _bodyScroll.jumpTo(clamped);
+  }
+
+  /// Alt+↑/↓ 在段落之间跳，不逐行挪。
+  void _jumpParagraph(int direction) {
+    final controller = _body;
+    if (controller == null) return;
+    final base =
+        controller.selection.isValid ? controller.selection.baseOffset : 0;
+    final target = direction > 0
+        ? nextParagraphOffset(controller.text, base)
+        : previousParagraphOffset(controller.text, base);
+    controller.selection = TextSelection.collapsed(offset: target);
+    _focusNode.requestFocus();
+  }
+
+  List<Chapter> get _orderedChapters =>
+      ref.read(chaptersProvider(widget.projectId)).value ?? const <Chapter>[];
+
+  Chapter? get _prevChapter => _siblingChapter(-1);
+
+  Chapter? get _nextChapter => _siblingChapter(1);
+
+  Chapter? _siblingChapter(int delta) {
+    final chapters = _orderedChapters;
+    final currentIndex = chapters.indexWhere((c) => c.id == widget.chapterId);
+    if (currentIndex < 0) return null;
+    final target = currentIndex + delta;
+    if (target < 0 || target >= chapters.length) return null;
+    return chapters[target];
+  }
+
+  void _goToChapter(Chapter? chapter) {
+    if (chapter == null) return;
+    context.pushReplacement('/p/${widget.projectId}/chapter/${chapter.id}');
+  }
+
+  /// 排版清理：空行、行尾空白、中文旁半角标点、省略号破折号。
+  Future<void> _cleanLayout() async {
+    final controller = _body;
+    if (controller == null) return;
+    final result = cleanLayout(controller.text);
+    final messenger = ScaffoldMessenger.of(context);
+    if (!result.changed) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('这章已经挺干净，没找到要清理的地方')),
+      );
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('排版清理'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('会改动 ${result.changes} 处：',
+                  style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 8),
+              for (final detail in result.details)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text('· $detail',
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
+              const SizedBox(height: 12),
+              Text('改完还能 Ctrl+Z 撤回来。',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('算了')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('清理')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final offset = controller.selection.baseOffset;
+    controller.value = TextEditingValue(
+      text: result.text,
+      selection: TextSelection.collapsed(
+        offset: offset < 0 ? 0 : offset.clamp(0, result.text.length),
+      ),
+    );
   }
 
   Future<void> _persist() async {
@@ -112,18 +413,35 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     if (chapter == null || controller == null) return;
     setState(() => _saving = true);
 
+    // 存这一瞬间的正文；保存过程中作者又打了字的话，等下一轮 debounce 存新的。
+    final body = controller.text;
     final db = ref.read(databaseProvider);
     final entities = await db.entitiesOf(widget.projectId);
     if (!mounted) return;
-    final spans = EntityMatcher(entities).scan(controller.text);
-    await db.saveChapterBody(chapter.id, controller.text);
+    final spans = EntityMatcher(entities).scan(body);
+    await db.saveChapterBody(chapter.id, body);
     await db.replaceMentions(chapter.id, spans);
     await db.reindexParagraphs(
       chapterId: chapter.id,
       projectId: widget.projectId,
-      body: controller.text,
+      body: body,
     );
-    await _recordAutoVersion(chapter, controller.text);
+    await _recordAutoVersion(chapter, body);
+    _chapter = chapter.copyWith(
+      body: body,
+      wordCount: countWords(body),
+      updatedAt: DateTime.now(),
+    );
+
+    // 正文已经落库，磁盘上的临时草稿没用了。
+    // 注意：保存期间又改了字的话，草稿里可能比库里新，先别删。
+    final journal = _journal;
+    if (journal != null && controller.text == body) {
+      _journalTimer?.cancel();
+      _journalTimer = null;
+      _lastJournalWrite = null;
+      unawaited(journal.clear(chapter.id));
+    }
 
     if (!mounted) return;
     setState(() => _saving = false);
@@ -184,6 +502,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _journalTimer?.cancel();
     // 退出前把没落盘的最后一次改动写掉
     final chapter = _chapter;
     final controller = _body;
@@ -191,10 +510,20 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         controller != null &&
         controller.text != chapter.body) {
       _db?.saveChapterBody(chapter.id, controller.text);
+      // 数据库这次写是异步的、来不及等，磁盘日志留一份兜底
+      final journal = _journal;
+      if (journal != null) {
+        unawaited(journal.write(
+          chapterId: chapter.id,
+          projectId: widget.projectId,
+          body: controller.text,
+        ));
+      }
     }
     _body?.dispose();
     _title.dispose();
     _focusNode.dispose();
+    _bodyScroll.dispose();
     super.dispose();
   }
 
@@ -207,6 +536,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
 
     final dark = Theme.of(context).brightness == Brightness.dark;
+    // 宽屏把结构面板钉在右边；窄屏/手机走底部弹层
+    final wide = MediaQuery.sizeOf(context).width >= 1000;
     final entities =
         ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
     ref.listen<AsyncValue<List<Entity>>>(entitiesProvider(widget.projectId),
@@ -255,88 +586,153 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           ),
           IconButton(
             tooltip: _focusMode ? '退出专注' : '专注模式',
-            onPressed: () => setState(() => _focusMode = !_focusMode),
+            onPressed: _toggleFocus,
             icon: Icon(_focusMode ? Icons.fullscreen_exit : Icons.fullscreen,
                 size: 20),
+          ),
+          IconButton(
+            tooltip: '结构侧栏',
+            onPressed: _toggleStructure,
+            icon: Icon(
+              _showStructure ? Icons.view_sidebar : Icons.view_sidebar_outlined,
+              size: 20,
+            ),
           ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert, size: 20),
             onSelected: _onMenu,
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'snapshot', child: Text('看本章的图谱')),
-              PopupMenuItem(value: 'status', child: Text('设置状态')),
-              PopupMenuItem(value: 'rename', child: Text('重命名章节')),
-              PopupMenuItem(value: 'ai', child: Text('AI 审校本章')),
-              PopupMenuItem(value: 'delete', child: Text('删除章节')),
+            itemBuilder: (context) => [
+              const PopupMenuItem(value: 'outline', child: Text('本章章纲')),
+              const PopupMenuItem(value: 'snapshot', child: Text('看本章的图谱')),
+              const PopupMenuItem(value: 'reader', child: Text('读者视角预览')),
+              const PopupMenuItem(value: 'status', child: Text('设置状态')),
+              const PopupMenuItem(value: 'rename', child: Text('重命名章节')),
+              const PopupMenuItem(value: 'ai', child: Text('AI 审校本章')),
+              const PopupMenuDivider(),
+              const PopupMenuItem(value: 'clean', child: Text('排版清理')),
+              PopupMenuItem(
+                value: 'typewriter',
+                child: Text(_typewriter ? '打字机模式：开' : '打字机模式：关'),
+              ),
+              PopupMenuItem(
+                value: 'autopair',
+                child: Text(_autoPair ? '智能标点：开' : '智能标点：关'),
+              ),
+              PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'prev',
+                enabled: _prevChapter != null,
+                child: const Text('上一章'),
+              ),
+              PopupMenuItem(
+                value: 'next',
+                enabled: _nextChapter != null,
+                child: const Text('下一章'),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(value: 'delete', child: Text('删除章节')),
             ],
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                _focusMode ? 24 : 18,
-                _focusMode ? 18 : 6,
-                _focusMode ? 24 : 18,
-                0,
-              ),
-              child: TextField(
-                controller: controller,
-                focusNode: _focusNode,
-                maxLines: null,
-                expands: true,
-                textAlignVertical: TextAlignVertical.top,
-                keyboardType: TextInputType.multiline,
-                style: TextStyle(
-                  fontSize: _focusMode ? 18.5 : 17.5,
-                  height: 1.95,
-                  letterSpacing: 0.25,
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontFamily: Serif.family,
-                  fontFamilyFallback: Serif.fallback,
+      body: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () =>
+              _jumpParagraph(-1),
+          const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true): () =>
+              _jumpParagraph(1),
+          const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): () =>
+              _goToChapter(_prevChapter),
+          const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true): () =>
+              _goToChapter(_nextChapter),
+        },
+        child: Focus(
+          autofocus: false,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    if (_recoveredDraft != null)
+                      _recoveredBanner(_recoveredDraft!),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          _focusMode ? 24 : 18,
+                          _focusMode ? 18 : 6,
+                          _focusMode ? 24 : 18,
+                          0,
+                        ),
+                        child: LayoutBuilder(builder: (context, constraints) {
+                          _bodyWidth = constraints.maxWidth;
+                          return TextField(
+                            controller: controller,
+                            focusNode: _focusNode,
+                            scrollController: _bodyScroll,
+                            inputFormatters: [
+                              AutoPairFormatter(enabled: _autoPair),
+                            ],
+                            maxLines: null,
+                            expands: true,
+                            textAlignVertical: TextAlignVertical.top,
+                            keyboardType: TextInputType.multiline,
+                            style: _bodyStyle(),
+                            decoration: InputDecoration(
+                              hintText: '从这里开始写……',
+                              hintStyle:
+                                  TextStyle(color: context.muted, fontSize: 17),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                            onTap: () {
+                              final offset = controller.selection.baseOffset;
+                              if (offset < 0) return;
+                              final entity = controller.entityAt(offset);
+                              setState(
+                                  () => _peekEntityId = entity?.id.toString());
+                            },
+                          );
+                        }),
+                      ),
+                    ),
+                    if (peek.isNotEmpty && !_focusMode)
+                      _PeekBar(
+                        entity: peek.first,
+                        onOpen: () => showEntityPeek(
+                          context,
+                          projectId: widget.projectId,
+                          entityId: peek.first.id,
+                        ),
+                        onClose: () => setState(() => _peekEntityId = null),
+                      ),
+                    if (!_focusMode)
+                      _MentionBar(
+                        entities: mentionedEntities,
+                        counts: _countsByEntity(controller.spans),
+                        wordCount: countWords(controller.text),
+                        sessionDelta: _sessionStartWords == null
+                            ? 0
+                            : countWords(controller.text) - _sessionStartWords!,
+                        sessionStartedAt: _sessionStartAt,
+                        onTap: (entity) => showEntityPeek(
+                          context,
+                          projectId: widget.projectId,
+                          entityId: entity.id,
+                        ),
+                      ),
+                  ],
                 ),
-                decoration: InputDecoration(
-                  hintText: '从这里开始写……',
-                  hintStyle: TextStyle(color: context.muted, fontSize: 17),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  filled: false,
-                  contentPadding: EdgeInsets.zero,
-                ),
-                onTap: () {
-                  final offset = controller.selection.baseOffset;
-                  if (offset < 0) return;
-                  final entity = controller.entityAt(offset);
-                  setState(() => _peekEntityId = entity?.id.toString());
-                },
               ),
-            ),
+              if (_showStructure && wide) ...[
+                const VerticalDivider(width: 1),
+                SizedBox(width: 320, child: _structurePanel()),
+              ],
+            ],
           ),
-          if (peek.isNotEmpty && !_focusMode)
-            _PeekBar(
-              entity: peek.first,
-              onOpen: () => showEntityPeek(
-                context,
-                projectId: widget.projectId,
-                entityId: peek.first.id,
-              ),
-              onClose: () => setState(() => _peekEntityId = null),
-            ),
-          if (!_focusMode)
-            _MentionBar(
-              entities: mentionedEntities,
-              counts: _countsByEntity(controller.spans),
-              wordCount: countWords(controller.text),
-              onTap: (entity) => showEntityPeek(
-                context,
-                projectId: widget.projectId,
-                entityId: entity.id,
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -349,14 +745,89 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     return counts;
   }
 
+  /// 宽屏钉在右边；窄屏弹底部抽屉，别把正文挤成一条。
+  void _toggleStructure() {
+    final wide = MediaQuery.sizeOf(context).width >= 1000;
+    if (!wide) {
+      _openStructureSheet();
+      return;
+    }
+    setState(() => _showStructure = !_showStructure);
+  }
+
+  void _openStructureSheet() {
+    if (_chapter == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => FractionallySizedBox(
+        heightFactor: 0.72,
+        child: _structurePanel(),
+      ),
+    );
+  }
+
+  Widget _structurePanel() {
+    final chapter = _chapter;
+    final controller = _body;
+    if (chapter == null || controller == null) return const SizedBox.shrink();
+    final counts = _countsByEntity(controller.spans);
+    final entities =
+        ref.read(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
+    return EditorStructurePanel(
+      projectId: widget.projectId,
+      chapter: chapter,
+      entities: entities.where((e) => counts.containsKey(e.id)).toList(),
+      counts: counts,
+      onOpenEntity: (entity) => showEntityPeek(
+        context,
+        projectId: widget.projectId,
+        entityId: entity.id,
+      ),
+    );
+  }
+
   Future<void> _onMenu(String value) async {
     final chapter = _chapter;
     if (chapter == null) return;
     final db = ref.read(databaseProvider);
 
     switch (value) {
+      case 'outline':
+        final outline = await db.outlineOf(chapter.id);
+        final card = ChapterOutlineCard(
+          chapterId: chapter.id,
+          index: chapter.index,
+          title: chapter.title,
+          status: chapter.status,
+          wordCount: chapter.wordCount,
+          goal: outline?.goal ?? '',
+          conflict: outline?.conflict ?? '',
+          hook: outline?.hook ?? '',
+          payoff: outline?.payoff ?? '',
+          pov: outline?.pov ?? '',
+          wordBudget: outline?.wordBudget ?? 0,
+          summary: outline?.summary ?? '',
+          note: outline?.note ?? '',
+          source: outline?.source ?? 'manual',
+          hasOutline: outline != null,
+        );
+        if (!mounted) return;
+        final changed = await showOutlineEditorSheet(
+          context,
+          projectId: widget.projectId,
+          card: card,
+        );
+        if (changed == true) {
+          setState(() {});
+        }
+        break;
       case 'snapshot':
         context.push('/p/${widget.projectId}/snapshot?c=${chapter.index}');
+        break;
+      case 'reader':
+        context.push('/p/${widget.projectId}/chapter/${chapter.id}/read');
         break;
       case 'status':
         final picked = await showModalBottomSheet<ChapterStatus>(
@@ -408,6 +879,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         break;
       case 'ai':
         await _runAiReview(chapter);
+        break;
+      case 'clean':
+        await _cleanLayout();
+        break;
+      case 'typewriter':
+        setState(() => _typewriter = !_typewriter);
+        if (_typewriter) _scheduleTypewriterScroll();
+        break;
+      case 'autopair':
+        setState(() => _autoPair = !_autoPair);
+        break;
+      case 'prev':
+        _goToChapter(_prevChapter);
+        break;
+      case 'next':
+        _goToChapter(_nextChapter);
         break;
       case 'delete':
         final ok = await showDialog<bool>(
@@ -589,6 +1076,8 @@ class _MentionBar extends StatelessWidget {
     required this.counts,
     required this.wordCount,
     required this.onTap,
+    this.sessionDelta = 0,
+    this.sessionStartedAt,
   });
 
   final List<Entity> entities;
@@ -596,8 +1085,24 @@ class _MentionBar extends StatelessWidget {
   final int wordCount;
   final ValueChanged<Entity> onTap;
 
+  /// 本次打开这一章后新增的字数（可以为负：删改也算）。
+  final int sessionDelta;
+  final DateTime? sessionStartedAt;
+
+  String? get _sessionLabel {
+    if (sessionDelta == 0) return null;
+    final sign = sessionDelta > 0 ? '+' : '';
+    final started = sessionStartedAt;
+    if (started == null) return '本次 $sign$sessionDelta 字';
+    final minutes = DateTime.now().difference(started).inMinutes;
+    if (minutes < 1) return '本次 $sign$sessionDelta 字';
+    final speed = (sessionDelta / minutes).round();
+    return '本次 $sign$sessionDelta 字 · 约 $speed 字/分';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final session = _sessionLabel;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
       decoration: BoxDecoration(
@@ -658,6 +1163,16 @@ class _MentionBar extends StatelessWidget {
                     ),
             ),
             const SizedBox(width: 10),
+            if (session != null) ...[
+              Text(
+                session,
+                style: context.texts.labelSmall?.copyWith(
+                  color: Mo.jade,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
             Text('$wordCount 字', style: context.texts.labelMedium),
           ],
         ),

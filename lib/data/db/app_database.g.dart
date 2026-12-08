@@ -561,6 +561,12 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
       type: DriftSqlType.string,
       requiredDuringInsert: false,
       defaultValue: const Constant(''));
+  static const VerificationMeta _volumeIdMeta =
+      const VerificationMeta('volumeId');
+  @override
+  late final GeneratedColumn<int> volumeId = GeneratedColumn<int>(
+      'volume_id', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _updatedAtMeta =
       const VerificationMeta('updatedAt');
   @override
@@ -570,8 +576,18 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
       requiredDuringInsert: false,
       defaultValue: currentDateAndTime);
   @override
-  List<GeneratedColumn> get $columns =>
-      [id, projectId, index, title, body, status, wordCount, note, updatedAt];
+  List<GeneratedColumn> get $columns => [
+        id,
+        projectId,
+        index,
+        title,
+        body,
+        status,
+        wordCount,
+        note,
+        volumeId,
+        updatedAt
+      ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -617,6 +633,10 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
       context.handle(
           _noteMeta, note.isAcceptableOrUnknown(data['note']!, _noteMeta));
     }
+    if (data.containsKey('volume_id')) {
+      context.handle(_volumeIdMeta,
+          volumeId.isAcceptableOrUnknown(data['volume_id']!, _volumeIdMeta));
+    }
     if (data.containsKey('updated_at')) {
       context.handle(_updatedAtMeta,
           updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
@@ -646,6 +666,8 @@ class $ChaptersTable extends Chapters with TableInfo<$ChaptersTable, Chapter> {
           .read(DriftSqlType.int, data['${effectivePrefix}word_count'])!,
       note: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}note'])!,
+      volumeId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}volume_id']),
       updatedAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at'])!,
     );
@@ -666,6 +688,12 @@ class Chapter extends DataClass implements Insertable<Chapter> {
   final String status;
   final int wordCount;
   final String note;
+
+  /// 归在哪一卷（总纲里的卷）。空 = 还没分卷。
+  ///
+  /// 不加外键：卷只是「更粗的分组」，删卷时把这一列清空就行，
+  /// 让章节因为删卷而连带消失（或反过来挡住删卷）都不合适。
+  final int? volumeId;
   final DateTime updatedAt;
   const Chapter(
       {required this.id,
@@ -676,6 +704,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       required this.status,
       required this.wordCount,
       required this.note,
+      this.volumeId,
       required this.updatedAt});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -688,6 +717,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
     map['status'] = Variable<String>(status);
     map['word_count'] = Variable<int>(wordCount);
     map['note'] = Variable<String>(note);
+    if (!nullToAbsent || volumeId != null) {
+      map['volume_id'] = Variable<int>(volumeId);
+    }
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -702,6 +734,9 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       status: Value(status),
       wordCount: Value(wordCount),
       note: Value(note),
+      volumeId: volumeId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(volumeId),
       updatedAt: Value(updatedAt),
     );
   }
@@ -718,6 +753,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       status: serializer.fromJson<String>(json['status']),
       wordCount: serializer.fromJson<int>(json['wordCount']),
       note: serializer.fromJson<String>(json['note']),
+      volumeId: serializer.fromJson<int?>(json['volumeId']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
@@ -733,6 +769,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       'status': serializer.toJson<String>(status),
       'wordCount': serializer.toJson<int>(wordCount),
       'note': serializer.toJson<String>(note),
+      'volumeId': serializer.toJson<int?>(volumeId),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -746,6 +783,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           String? status,
           int? wordCount,
           String? note,
+          Value<int?> volumeId = const Value.absent(),
           DateTime? updatedAt}) =>
       Chapter(
         id: id ?? this.id,
@@ -756,6 +794,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
         status: status ?? this.status,
         wordCount: wordCount ?? this.wordCount,
         note: note ?? this.note,
+        volumeId: volumeId.present ? volumeId.value : this.volumeId,
         updatedAt: updatedAt ?? this.updatedAt,
       );
   Chapter copyWithCompanion(ChaptersCompanion data) {
@@ -768,6 +807,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
       status: data.status.present ? data.status.value : this.status,
       wordCount: data.wordCount.present ? data.wordCount.value : this.wordCount,
       note: data.note.present ? data.note.value : this.note,
+      volumeId: data.volumeId.present ? data.volumeId.value : this.volumeId,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -783,14 +823,15 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           ..write('status: $status, ')
           ..write('wordCount: $wordCount, ')
           ..write('note: $note, ')
+          ..write('volumeId: $volumeId, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
-      id, projectId, index, title, body, status, wordCount, note, updatedAt);
+  int get hashCode => Object.hash(id, projectId, index, title, body, status,
+      wordCount, note, volumeId, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -803,6 +844,7 @@ class Chapter extends DataClass implements Insertable<Chapter> {
           other.status == this.status &&
           other.wordCount == this.wordCount &&
           other.note == this.note &&
+          other.volumeId == this.volumeId &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -815,6 +857,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
   final Value<String> status;
   final Value<int> wordCount;
   final Value<String> note;
+  final Value<int?> volumeId;
   final Value<DateTime> updatedAt;
   const ChaptersCompanion({
     this.id = const Value.absent(),
@@ -825,6 +868,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.status = const Value.absent(),
     this.wordCount = const Value.absent(),
     this.note = const Value.absent(),
+    this.volumeId = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
   ChaptersCompanion.insert({
@@ -836,6 +880,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     this.status = const Value.absent(),
     this.wordCount = const Value.absent(),
     this.note = const Value.absent(),
+    this.volumeId = const Value.absent(),
     this.updatedAt = const Value.absent(),
   })  : projectId = Value(projectId),
         index = Value(index);
@@ -848,6 +893,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     Expression<String>? status,
     Expression<int>? wordCount,
     Expression<String>? note,
+    Expression<int>? volumeId,
     Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
@@ -859,6 +905,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       if (status != null) 'status': status,
       if (wordCount != null) 'word_count': wordCount,
       if (note != null) 'note': note,
+      if (volumeId != null) 'volume_id': volumeId,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
@@ -872,6 +919,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       Value<String>? status,
       Value<int>? wordCount,
       Value<String>? note,
+      Value<int?>? volumeId,
       Value<DateTime>? updatedAt}) {
     return ChaptersCompanion(
       id: id ?? this.id,
@@ -882,6 +930,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
       status: status ?? this.status,
       wordCount: wordCount ?? this.wordCount,
       note: note ?? this.note,
+      volumeId: volumeId ?? this.volumeId,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -913,6 +962,9 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
     if (note.present) {
       map['note'] = Variable<String>(note.value);
     }
+    if (volumeId.present) {
+      map['volume_id'] = Variable<int>(volumeId.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -930,6 +982,7 @@ class ChaptersCompanion extends UpdateCompanion<Chapter> {
           ..write('status: $status, ')
           ..write('wordCount: $wordCount, ')
           ..write('note: $note, ')
+          ..write('volumeId: $volumeId, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -7705,6 +7758,1770 @@ class EntityFactsCompanion extends UpdateCompanion<EntityFact> {
   }
 }
 
+class $ChapterOutlinesTable extends ChapterOutlines
+    with TableInfo<$ChapterOutlinesTable, ChapterOutline> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ChapterOutlinesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _projectIdMeta =
+      const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<int> projectId = GeneratedColumn<int>(
+      'project_id', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _chapterIdMeta =
+      const VerificationMeta('chapterId');
+  @override
+  late final GeneratedColumn<int> chapterId = GeneratedColumn<int>(
+      'chapter_id', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _goalMeta = const VerificationMeta('goal');
+  @override
+  late final GeneratedColumn<String> goal = GeneratedColumn<String>(
+      'goal', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _conflictMeta =
+      const VerificationMeta('conflict');
+  @override
+  late final GeneratedColumn<String> conflict = GeneratedColumn<String>(
+      'conflict', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _hookMeta = const VerificationMeta('hook');
+  @override
+  late final GeneratedColumn<String> hook = GeneratedColumn<String>(
+      'hook', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _payoffMeta = const VerificationMeta('payoff');
+  @override
+  late final GeneratedColumn<String> payoff = GeneratedColumn<String>(
+      'payoff', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _povMeta = const VerificationMeta('pov');
+  @override
+  late final GeneratedColumn<String> pov = GeneratedColumn<String>(
+      'pov', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _wordBudgetMeta =
+      const VerificationMeta('wordBudget');
+  @override
+  late final GeneratedColumn<int> wordBudget = GeneratedColumn<int>(
+      'word_budget', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _summaryMeta =
+      const VerificationMeta('summary');
+  @override
+  late final GeneratedColumn<String> summary = GeneratedColumn<String>(
+      'summary', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+      'note', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+      'source', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('manual'));
+  static const VerificationMeta _updatedAtMeta =
+      const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+      'updated_at', aliasedName, true,
+      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        projectId,
+        chapterId,
+        goal,
+        conflict,
+        hook,
+        payoff,
+        pov,
+        wordBudget,
+        summary,
+        note,
+        source,
+        updatedAt
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'chapter_outlines';
+  @override
+  VerificationContext validateIntegrity(Insertable<ChapterOutline> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta,
+          projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('chapter_id')) {
+      context.handle(_chapterIdMeta,
+          chapterId.isAcceptableOrUnknown(data['chapter_id']!, _chapterIdMeta));
+    } else if (isInserting) {
+      context.missing(_chapterIdMeta);
+    }
+    if (data.containsKey('goal')) {
+      context.handle(
+          _goalMeta, goal.isAcceptableOrUnknown(data['goal']!, _goalMeta));
+    }
+    if (data.containsKey('conflict')) {
+      context.handle(_conflictMeta,
+          conflict.isAcceptableOrUnknown(data['conflict']!, _conflictMeta));
+    }
+    if (data.containsKey('hook')) {
+      context.handle(
+          _hookMeta, hook.isAcceptableOrUnknown(data['hook']!, _hookMeta));
+    }
+    if (data.containsKey('payoff')) {
+      context.handle(_payoffMeta,
+          payoff.isAcceptableOrUnknown(data['payoff']!, _payoffMeta));
+    }
+    if (data.containsKey('pov')) {
+      context.handle(
+          _povMeta, pov.isAcceptableOrUnknown(data['pov']!, _povMeta));
+    }
+    if (data.containsKey('word_budget')) {
+      context.handle(
+          _wordBudgetMeta,
+          wordBudget.isAcceptableOrUnknown(
+              data['word_budget']!, _wordBudgetMeta));
+    }
+    if (data.containsKey('summary')) {
+      context.handle(_summaryMeta,
+          summary.isAcceptableOrUnknown(data['summary']!, _summaryMeta));
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+          _noteMeta, note.isAcceptableOrUnknown(data['note']!, _noteMeta));
+    }
+    if (data.containsKey('source')) {
+      context.handle(_sourceMeta,
+          source.isAcceptableOrUnknown(data['source']!, _sourceMeta));
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta,
+          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+        {chapterId},
+      ];
+  @override
+  ChapterOutline map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ChapterOutline(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}project_id'])!,
+      chapterId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}chapter_id'])!,
+      goal: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}goal'])!,
+      conflict: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}conflict'])!,
+      hook: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}hook'])!,
+      payoff: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}payoff'])!,
+      pov: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}pov'])!,
+      wordBudget: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}word_budget'])!,
+      summary: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}summary'])!,
+      note: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}note'])!,
+      source: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}source'])!,
+      updatedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
+    );
+  }
+
+  @override
+  $ChapterOutlinesTable createAlias(String alias) {
+    return $ChapterOutlinesTable(attachedDatabase, alias);
+  }
+}
+
+class ChapterOutline extends DataClass implements Insertable<ChapterOutline> {
+  final int id;
+  final int projectId;
+  final int chapterId;
+
+  /// 本章目标：读者合上这章时应该知道/看到什么
+  final String goal;
+
+  /// 核心冲突：谁挡着谁，为什么这章必须发生
+  final String conflict;
+
+  /// 章末钩子：断章处留的悬念
+  final String hook;
+
+  /// 兑现/回收：本章埋下或收掉的伏笔
+  final String payoff;
+
+  /// 视角人物（多线叙事时用来防串线）
+  final String pov;
+
+  /// 字数预算，0 = 不定
+  final int wordBudget;
+
+  /// 一行概要：可以是作者手写，也可以从正文确定性回填（不调 AI）
+  final String summary;
+
+  /// 自由笔记：原文大纲里没归类的句子放这里，导入时不丢信息
+  final String note;
+
+  /// manual = 手写，import = 文档导入，digest = 从正文回填
+  final String source;
+  final DateTime? updatedAt;
+  const ChapterOutline(
+      {required this.id,
+      required this.projectId,
+      required this.chapterId,
+      required this.goal,
+      required this.conflict,
+      required this.hook,
+      required this.payoff,
+      required this.pov,
+      required this.wordBudget,
+      required this.summary,
+      required this.note,
+      required this.source,
+      this.updatedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['project_id'] = Variable<int>(projectId);
+    map['chapter_id'] = Variable<int>(chapterId);
+    map['goal'] = Variable<String>(goal);
+    map['conflict'] = Variable<String>(conflict);
+    map['hook'] = Variable<String>(hook);
+    map['payoff'] = Variable<String>(payoff);
+    map['pov'] = Variable<String>(pov);
+    map['word_budget'] = Variable<int>(wordBudget);
+    map['summary'] = Variable<String>(summary);
+    map['note'] = Variable<String>(note);
+    map['source'] = Variable<String>(source);
+    if (!nullToAbsent || updatedAt != null) {
+      map['updated_at'] = Variable<DateTime>(updatedAt);
+    }
+    return map;
+  }
+
+  ChapterOutlinesCompanion toCompanion(bool nullToAbsent) {
+    return ChapterOutlinesCompanion(
+      id: Value(id),
+      projectId: Value(projectId),
+      chapterId: Value(chapterId),
+      goal: Value(goal),
+      conflict: Value(conflict),
+      hook: Value(hook),
+      payoff: Value(payoff),
+      pov: Value(pov),
+      wordBudget: Value(wordBudget),
+      summary: Value(summary),
+      note: Value(note),
+      source: Value(source),
+      updatedAt: updatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(updatedAt),
+    );
+  }
+
+  factory ChapterOutline.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ChapterOutline(
+      id: serializer.fromJson<int>(json['id']),
+      projectId: serializer.fromJson<int>(json['projectId']),
+      chapterId: serializer.fromJson<int>(json['chapterId']),
+      goal: serializer.fromJson<String>(json['goal']),
+      conflict: serializer.fromJson<String>(json['conflict']),
+      hook: serializer.fromJson<String>(json['hook']),
+      payoff: serializer.fromJson<String>(json['payoff']),
+      pov: serializer.fromJson<String>(json['pov']),
+      wordBudget: serializer.fromJson<int>(json['wordBudget']),
+      summary: serializer.fromJson<String>(json['summary']),
+      note: serializer.fromJson<String>(json['note']),
+      source: serializer.fromJson<String>(json['source']),
+      updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'projectId': serializer.toJson<int>(projectId),
+      'chapterId': serializer.toJson<int>(chapterId),
+      'goal': serializer.toJson<String>(goal),
+      'conflict': serializer.toJson<String>(conflict),
+      'hook': serializer.toJson<String>(hook),
+      'payoff': serializer.toJson<String>(payoff),
+      'pov': serializer.toJson<String>(pov),
+      'wordBudget': serializer.toJson<int>(wordBudget),
+      'summary': serializer.toJson<String>(summary),
+      'note': serializer.toJson<String>(note),
+      'source': serializer.toJson<String>(source),
+      'updatedAt': serializer.toJson<DateTime?>(updatedAt),
+    };
+  }
+
+  ChapterOutline copyWith(
+          {int? id,
+          int? projectId,
+          int? chapterId,
+          String? goal,
+          String? conflict,
+          String? hook,
+          String? payoff,
+          String? pov,
+          int? wordBudget,
+          String? summary,
+          String? note,
+          String? source,
+          Value<DateTime?> updatedAt = const Value.absent()}) =>
+      ChapterOutline(
+        id: id ?? this.id,
+        projectId: projectId ?? this.projectId,
+        chapterId: chapterId ?? this.chapterId,
+        goal: goal ?? this.goal,
+        conflict: conflict ?? this.conflict,
+        hook: hook ?? this.hook,
+        payoff: payoff ?? this.payoff,
+        pov: pov ?? this.pov,
+        wordBudget: wordBudget ?? this.wordBudget,
+        summary: summary ?? this.summary,
+        note: note ?? this.note,
+        source: source ?? this.source,
+        updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
+      );
+  ChapterOutline copyWithCompanion(ChapterOutlinesCompanion data) {
+    return ChapterOutline(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      chapterId: data.chapterId.present ? data.chapterId.value : this.chapterId,
+      goal: data.goal.present ? data.goal.value : this.goal,
+      conflict: data.conflict.present ? data.conflict.value : this.conflict,
+      hook: data.hook.present ? data.hook.value : this.hook,
+      payoff: data.payoff.present ? data.payoff.value : this.payoff,
+      pov: data.pov.present ? data.pov.value : this.pov,
+      wordBudget:
+          data.wordBudget.present ? data.wordBudget.value : this.wordBudget,
+      summary: data.summary.present ? data.summary.value : this.summary,
+      note: data.note.present ? data.note.value : this.note,
+      source: data.source.present ? data.source.value : this.source,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChapterOutline(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('chapterId: $chapterId, ')
+          ..write('goal: $goal, ')
+          ..write('conflict: $conflict, ')
+          ..write('hook: $hook, ')
+          ..write('payoff: $payoff, ')
+          ..write('pov: $pov, ')
+          ..write('wordBudget: $wordBudget, ')
+          ..write('summary: $summary, ')
+          ..write('note: $note, ')
+          ..write('source: $source, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, projectId, chapterId, goal, conflict,
+      hook, payoff, pov, wordBudget, summary, note, source, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ChapterOutline &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.chapterId == this.chapterId &&
+          other.goal == this.goal &&
+          other.conflict == this.conflict &&
+          other.hook == this.hook &&
+          other.payoff == this.payoff &&
+          other.pov == this.pov &&
+          other.wordBudget == this.wordBudget &&
+          other.summary == this.summary &&
+          other.note == this.note &&
+          other.source == this.source &&
+          other.updatedAt == this.updatedAt);
+}
+
+class ChapterOutlinesCompanion extends UpdateCompanion<ChapterOutline> {
+  final Value<int> id;
+  final Value<int> projectId;
+  final Value<int> chapterId;
+  final Value<String> goal;
+  final Value<String> conflict;
+  final Value<String> hook;
+  final Value<String> payoff;
+  final Value<String> pov;
+  final Value<int> wordBudget;
+  final Value<String> summary;
+  final Value<String> note;
+  final Value<String> source;
+  final Value<DateTime?> updatedAt;
+  const ChapterOutlinesCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.chapterId = const Value.absent(),
+    this.goal = const Value.absent(),
+    this.conflict = const Value.absent(),
+    this.hook = const Value.absent(),
+    this.payoff = const Value.absent(),
+    this.pov = const Value.absent(),
+    this.wordBudget = const Value.absent(),
+    this.summary = const Value.absent(),
+    this.note = const Value.absent(),
+    this.source = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  ChapterOutlinesCompanion.insert({
+    this.id = const Value.absent(),
+    required int projectId,
+    required int chapterId,
+    this.goal = const Value.absent(),
+    this.conflict = const Value.absent(),
+    this.hook = const Value.absent(),
+    this.payoff = const Value.absent(),
+    this.pov = const Value.absent(),
+    this.wordBudget = const Value.absent(),
+    this.summary = const Value.absent(),
+    this.note = const Value.absent(),
+    this.source = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  })  : projectId = Value(projectId),
+        chapterId = Value(chapterId);
+  static Insertable<ChapterOutline> custom({
+    Expression<int>? id,
+    Expression<int>? projectId,
+    Expression<int>? chapterId,
+    Expression<String>? goal,
+    Expression<String>? conflict,
+    Expression<String>? hook,
+    Expression<String>? payoff,
+    Expression<String>? pov,
+    Expression<int>? wordBudget,
+    Expression<String>? summary,
+    Expression<String>? note,
+    Expression<String>? source,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (chapterId != null) 'chapter_id': chapterId,
+      if (goal != null) 'goal': goal,
+      if (conflict != null) 'conflict': conflict,
+      if (hook != null) 'hook': hook,
+      if (payoff != null) 'payoff': payoff,
+      if (pov != null) 'pov': pov,
+      if (wordBudget != null) 'word_budget': wordBudget,
+      if (summary != null) 'summary': summary,
+      if (note != null) 'note': note,
+      if (source != null) 'source': source,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  ChapterOutlinesCompanion copyWith(
+      {Value<int>? id,
+      Value<int>? projectId,
+      Value<int>? chapterId,
+      Value<String>? goal,
+      Value<String>? conflict,
+      Value<String>? hook,
+      Value<String>? payoff,
+      Value<String>? pov,
+      Value<int>? wordBudget,
+      Value<String>? summary,
+      Value<String>? note,
+      Value<String>? source,
+      Value<DateTime?>? updatedAt}) {
+    return ChapterOutlinesCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      chapterId: chapterId ?? this.chapterId,
+      goal: goal ?? this.goal,
+      conflict: conflict ?? this.conflict,
+      hook: hook ?? this.hook,
+      payoff: payoff ?? this.payoff,
+      pov: pov ?? this.pov,
+      wordBudget: wordBudget ?? this.wordBudget,
+      summary: summary ?? this.summary,
+      note: note ?? this.note,
+      source: source ?? this.source,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<int>(projectId.value);
+    }
+    if (chapterId.present) {
+      map['chapter_id'] = Variable<int>(chapterId.value);
+    }
+    if (goal.present) {
+      map['goal'] = Variable<String>(goal.value);
+    }
+    if (conflict.present) {
+      map['conflict'] = Variable<String>(conflict.value);
+    }
+    if (hook.present) {
+      map['hook'] = Variable<String>(hook.value);
+    }
+    if (payoff.present) {
+      map['payoff'] = Variable<String>(payoff.value);
+    }
+    if (pov.present) {
+      map['pov'] = Variable<String>(pov.value);
+    }
+    if (wordBudget.present) {
+      map['word_budget'] = Variable<int>(wordBudget.value);
+    }
+    if (summary.present) {
+      map['summary'] = Variable<String>(summary.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChapterOutlinesCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('chapterId: $chapterId, ')
+          ..write('goal: $goal, ')
+          ..write('conflict: $conflict, ')
+          ..write('hook: $hook, ')
+          ..write('payoff: $payoff, ')
+          ..write('pov: $pov, ')
+          ..write('wordBudget: $wordBudget, ')
+          ..write('summary: $summary, ')
+          ..write('note: $note, ')
+          ..write('source: $source, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $VolumesTable extends Volumes with TableInfo<$VolumesTable, Volume> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $VolumesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _projectIdMeta =
+      const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<int> projectId = GeneratedColumn<int>(
+      'project_id', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _indexMeta = const VerificationMeta('index');
+  @override
+  late final GeneratedColumn<int> index = GeneratedColumn<int>(
+      'index', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+      'title', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _goalMeta = const VerificationMeta('goal');
+  @override
+  late final GeneratedColumn<String> goal = GeneratedColumn<String>(
+      'goal', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _summaryMeta =
+      const VerificationMeta('summary');
+  @override
+  late final GeneratedColumn<String> summary = GeneratedColumn<String>(
+      'summary', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+      'status', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('planned'));
+  static const VerificationMeta _wordBudgetMeta =
+      const VerificationMeta('wordBudget');
+  @override
+  late final GeneratedColumn<int> wordBudget = GeneratedColumn<int>(
+      'word_budget', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _expectedChaptersMinMeta =
+      const VerificationMeta('expectedChaptersMin');
+  @override
+  late final GeneratedColumn<int> expectedChaptersMin = GeneratedColumn<int>(
+      'expected_chapters_min', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _expectedChaptersMaxMeta =
+      const VerificationMeta('expectedChaptersMax');
+  @override
+  late final GeneratedColumn<int> expectedChaptersMax = GeneratedColumn<int>(
+      'expected_chapters_max', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _realmSpanMeta =
+      const VerificationMeta('realmSpan');
+  @override
+  late final GeneratedColumn<String> realmSpan = GeneratedColumn<String>(
+      'realm_span', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _updatedAtMeta =
+      const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+      'updated_at', aliasedName, true,
+      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        projectId,
+        index,
+        title,
+        goal,
+        summary,
+        status,
+        wordBudget,
+        expectedChaptersMin,
+        expectedChaptersMax,
+        realmSpan,
+        updatedAt
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'volumes';
+  @override
+  VerificationContext validateIntegrity(Insertable<Volume> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta,
+          projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('index')) {
+      context.handle(
+          _indexMeta, index.isAcceptableOrUnknown(data['index']!, _indexMeta));
+    } else if (isInserting) {
+      context.missing(_indexMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+          _titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+    }
+    if (data.containsKey('goal')) {
+      context.handle(
+          _goalMeta, goal.isAcceptableOrUnknown(data['goal']!, _goalMeta));
+    }
+    if (data.containsKey('summary')) {
+      context.handle(_summaryMeta,
+          summary.isAcceptableOrUnknown(data['summary']!, _summaryMeta));
+    }
+    if (data.containsKey('status')) {
+      context.handle(_statusMeta,
+          status.isAcceptableOrUnknown(data['status']!, _statusMeta));
+    }
+    if (data.containsKey('word_budget')) {
+      context.handle(
+          _wordBudgetMeta,
+          wordBudget.isAcceptableOrUnknown(
+              data['word_budget']!, _wordBudgetMeta));
+    }
+    if (data.containsKey('expected_chapters_min')) {
+      context.handle(
+          _expectedChaptersMinMeta,
+          expectedChaptersMin.isAcceptableOrUnknown(
+              data['expected_chapters_min']!, _expectedChaptersMinMeta));
+    }
+    if (data.containsKey('expected_chapters_max')) {
+      context.handle(
+          _expectedChaptersMaxMeta,
+          expectedChaptersMax.isAcceptableOrUnknown(
+              data['expected_chapters_max']!, _expectedChaptersMaxMeta));
+    }
+    if (data.containsKey('realm_span')) {
+      context.handle(_realmSpanMeta,
+          realmSpan.isAcceptableOrUnknown(data['realm_span']!, _realmSpanMeta));
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta,
+          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+        {projectId, index},
+      ];
+  @override
+  Volume map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Volume(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}project_id'])!,
+      index: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}index'])!,
+      title: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}title'])!,
+      goal: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}goal'])!,
+      summary: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}summary'])!,
+      status: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}status'])!,
+      wordBudget: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}word_budget'])!,
+      expectedChaptersMin: attachedDatabase.typeMapping.read(
+          DriftSqlType.int, data['${effectivePrefix}expected_chapters_min'])!,
+      expectedChaptersMax: attachedDatabase.typeMapping.read(
+          DriftSqlType.int, data['${effectivePrefix}expected_chapters_max'])!,
+      realmSpan: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}realm_span'])!,
+      updatedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
+    );
+  }
+
+  @override
+  $VolumesTable createAlias(String alias) {
+    return $VolumesTable(attachedDatabase, alias);
+  }
+}
+
+class Volume extends DataClass implements Insertable<Volume> {
+  final int id;
+  final int projectId;
+
+  /// 卷序（从 1 开始）
+  final int index;
+  final String title;
+
+  /// 这一卷要完成什么（主角从 A 到 B、拿到什么、失去什么）
+  final String goal;
+
+  /// 卷概要：可以是手写，也可以从本卷各章概要汇总回填
+  final String summary;
+
+  /// planned = 只排了，writing = 在写，done = 写完
+  final String status;
+
+  /// 本卷字数预算，0 = 不定
+  final int wordBudget;
+
+  /// 预期章数区间（0 = 没定）。网文一卷通常 25–30 章，写偏了能一眼看出来。
+  final int expectedChaptersMin;
+  final int expectedChaptersMax;
+
+  /// 境界跃迁，例：蕴灵 → 铭印。自由文本，不建枚举（每个作者的体系都不一样）。
+  final String realmSpan;
+  final DateTime? updatedAt;
+  const Volume(
+      {required this.id,
+      required this.projectId,
+      required this.index,
+      required this.title,
+      required this.goal,
+      required this.summary,
+      required this.status,
+      required this.wordBudget,
+      required this.expectedChaptersMin,
+      required this.expectedChaptersMax,
+      required this.realmSpan,
+      this.updatedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['project_id'] = Variable<int>(projectId);
+    map['index'] = Variable<int>(index);
+    map['title'] = Variable<String>(title);
+    map['goal'] = Variable<String>(goal);
+    map['summary'] = Variable<String>(summary);
+    map['status'] = Variable<String>(status);
+    map['word_budget'] = Variable<int>(wordBudget);
+    map['expected_chapters_min'] = Variable<int>(expectedChaptersMin);
+    map['expected_chapters_max'] = Variable<int>(expectedChaptersMax);
+    map['realm_span'] = Variable<String>(realmSpan);
+    if (!nullToAbsent || updatedAt != null) {
+      map['updated_at'] = Variable<DateTime>(updatedAt);
+    }
+    return map;
+  }
+
+  VolumesCompanion toCompanion(bool nullToAbsent) {
+    return VolumesCompanion(
+      id: Value(id),
+      projectId: Value(projectId),
+      index: Value(index),
+      title: Value(title),
+      goal: Value(goal),
+      summary: Value(summary),
+      status: Value(status),
+      wordBudget: Value(wordBudget),
+      expectedChaptersMin: Value(expectedChaptersMin),
+      expectedChaptersMax: Value(expectedChaptersMax),
+      realmSpan: Value(realmSpan),
+      updatedAt: updatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(updatedAt),
+    );
+  }
+
+  factory Volume.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Volume(
+      id: serializer.fromJson<int>(json['id']),
+      projectId: serializer.fromJson<int>(json['projectId']),
+      index: serializer.fromJson<int>(json['index']),
+      title: serializer.fromJson<String>(json['title']),
+      goal: serializer.fromJson<String>(json['goal']),
+      summary: serializer.fromJson<String>(json['summary']),
+      status: serializer.fromJson<String>(json['status']),
+      wordBudget: serializer.fromJson<int>(json['wordBudget']),
+      expectedChaptersMin:
+          serializer.fromJson<int>(json['expectedChaptersMin']),
+      expectedChaptersMax:
+          serializer.fromJson<int>(json['expectedChaptersMax']),
+      realmSpan: serializer.fromJson<String>(json['realmSpan']),
+      updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'projectId': serializer.toJson<int>(projectId),
+      'index': serializer.toJson<int>(index),
+      'title': serializer.toJson<String>(title),
+      'goal': serializer.toJson<String>(goal),
+      'summary': serializer.toJson<String>(summary),
+      'status': serializer.toJson<String>(status),
+      'wordBudget': serializer.toJson<int>(wordBudget),
+      'expectedChaptersMin': serializer.toJson<int>(expectedChaptersMin),
+      'expectedChaptersMax': serializer.toJson<int>(expectedChaptersMax),
+      'realmSpan': serializer.toJson<String>(realmSpan),
+      'updatedAt': serializer.toJson<DateTime?>(updatedAt),
+    };
+  }
+
+  Volume copyWith(
+          {int? id,
+          int? projectId,
+          int? index,
+          String? title,
+          String? goal,
+          String? summary,
+          String? status,
+          int? wordBudget,
+          int? expectedChaptersMin,
+          int? expectedChaptersMax,
+          String? realmSpan,
+          Value<DateTime?> updatedAt = const Value.absent()}) =>
+      Volume(
+        id: id ?? this.id,
+        projectId: projectId ?? this.projectId,
+        index: index ?? this.index,
+        title: title ?? this.title,
+        goal: goal ?? this.goal,
+        summary: summary ?? this.summary,
+        status: status ?? this.status,
+        wordBudget: wordBudget ?? this.wordBudget,
+        expectedChaptersMin: expectedChaptersMin ?? this.expectedChaptersMin,
+        expectedChaptersMax: expectedChaptersMax ?? this.expectedChaptersMax,
+        realmSpan: realmSpan ?? this.realmSpan,
+        updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
+      );
+  Volume copyWithCompanion(VolumesCompanion data) {
+    return Volume(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      index: data.index.present ? data.index.value : this.index,
+      title: data.title.present ? data.title.value : this.title,
+      goal: data.goal.present ? data.goal.value : this.goal,
+      summary: data.summary.present ? data.summary.value : this.summary,
+      status: data.status.present ? data.status.value : this.status,
+      wordBudget:
+          data.wordBudget.present ? data.wordBudget.value : this.wordBudget,
+      expectedChaptersMin: data.expectedChaptersMin.present
+          ? data.expectedChaptersMin.value
+          : this.expectedChaptersMin,
+      expectedChaptersMax: data.expectedChaptersMax.present
+          ? data.expectedChaptersMax.value
+          : this.expectedChaptersMax,
+      realmSpan: data.realmSpan.present ? data.realmSpan.value : this.realmSpan,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Volume(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('index: $index, ')
+          ..write('title: $title, ')
+          ..write('goal: $goal, ')
+          ..write('summary: $summary, ')
+          ..write('status: $status, ')
+          ..write('wordBudget: $wordBudget, ')
+          ..write('expectedChaptersMin: $expectedChaptersMin, ')
+          ..write('expectedChaptersMax: $expectedChaptersMax, ')
+          ..write('realmSpan: $realmSpan, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+      id,
+      projectId,
+      index,
+      title,
+      goal,
+      summary,
+      status,
+      wordBudget,
+      expectedChaptersMin,
+      expectedChaptersMax,
+      realmSpan,
+      updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Volume &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.index == this.index &&
+          other.title == this.title &&
+          other.goal == this.goal &&
+          other.summary == this.summary &&
+          other.status == this.status &&
+          other.wordBudget == this.wordBudget &&
+          other.expectedChaptersMin == this.expectedChaptersMin &&
+          other.expectedChaptersMax == this.expectedChaptersMax &&
+          other.realmSpan == this.realmSpan &&
+          other.updatedAt == this.updatedAt);
+}
+
+class VolumesCompanion extends UpdateCompanion<Volume> {
+  final Value<int> id;
+  final Value<int> projectId;
+  final Value<int> index;
+  final Value<String> title;
+  final Value<String> goal;
+  final Value<String> summary;
+  final Value<String> status;
+  final Value<int> wordBudget;
+  final Value<int> expectedChaptersMin;
+  final Value<int> expectedChaptersMax;
+  final Value<String> realmSpan;
+  final Value<DateTime?> updatedAt;
+  const VolumesCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.index = const Value.absent(),
+    this.title = const Value.absent(),
+    this.goal = const Value.absent(),
+    this.summary = const Value.absent(),
+    this.status = const Value.absent(),
+    this.wordBudget = const Value.absent(),
+    this.expectedChaptersMin = const Value.absent(),
+    this.expectedChaptersMax = const Value.absent(),
+    this.realmSpan = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  VolumesCompanion.insert({
+    this.id = const Value.absent(),
+    required int projectId,
+    required int index,
+    this.title = const Value.absent(),
+    this.goal = const Value.absent(),
+    this.summary = const Value.absent(),
+    this.status = const Value.absent(),
+    this.wordBudget = const Value.absent(),
+    this.expectedChaptersMin = const Value.absent(),
+    this.expectedChaptersMax = const Value.absent(),
+    this.realmSpan = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  })  : projectId = Value(projectId),
+        index = Value(index);
+  static Insertable<Volume> custom({
+    Expression<int>? id,
+    Expression<int>? projectId,
+    Expression<int>? index,
+    Expression<String>? title,
+    Expression<String>? goal,
+    Expression<String>? summary,
+    Expression<String>? status,
+    Expression<int>? wordBudget,
+    Expression<int>? expectedChaptersMin,
+    Expression<int>? expectedChaptersMax,
+    Expression<String>? realmSpan,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (index != null) 'index': index,
+      if (title != null) 'title': title,
+      if (goal != null) 'goal': goal,
+      if (summary != null) 'summary': summary,
+      if (status != null) 'status': status,
+      if (wordBudget != null) 'word_budget': wordBudget,
+      if (expectedChaptersMin != null)
+        'expected_chapters_min': expectedChaptersMin,
+      if (expectedChaptersMax != null)
+        'expected_chapters_max': expectedChaptersMax,
+      if (realmSpan != null) 'realm_span': realmSpan,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  VolumesCompanion copyWith(
+      {Value<int>? id,
+      Value<int>? projectId,
+      Value<int>? index,
+      Value<String>? title,
+      Value<String>? goal,
+      Value<String>? summary,
+      Value<String>? status,
+      Value<int>? wordBudget,
+      Value<int>? expectedChaptersMin,
+      Value<int>? expectedChaptersMax,
+      Value<String>? realmSpan,
+      Value<DateTime?>? updatedAt}) {
+    return VolumesCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      index: index ?? this.index,
+      title: title ?? this.title,
+      goal: goal ?? this.goal,
+      summary: summary ?? this.summary,
+      status: status ?? this.status,
+      wordBudget: wordBudget ?? this.wordBudget,
+      expectedChaptersMin: expectedChaptersMin ?? this.expectedChaptersMin,
+      expectedChaptersMax: expectedChaptersMax ?? this.expectedChaptersMax,
+      realmSpan: realmSpan ?? this.realmSpan,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<int>(projectId.value);
+    }
+    if (index.present) {
+      map['index'] = Variable<int>(index.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (goal.present) {
+      map['goal'] = Variable<String>(goal.value);
+    }
+    if (summary.present) {
+      map['summary'] = Variable<String>(summary.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (wordBudget.present) {
+      map['word_budget'] = Variable<int>(wordBudget.value);
+    }
+    if (expectedChaptersMin.present) {
+      map['expected_chapters_min'] = Variable<int>(expectedChaptersMin.value);
+    }
+    if (expectedChaptersMax.present) {
+      map['expected_chapters_max'] = Variable<int>(expectedChaptersMax.value);
+    }
+    if (realmSpan.present) {
+      map['realm_span'] = Variable<String>(realmSpan.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VolumesCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('index: $index, ')
+          ..write('title: $title, ')
+          ..write('goal: $goal, ')
+          ..write('summary: $summary, ')
+          ..write('status: $status, ')
+          ..write('wordBudget: $wordBudget, ')
+          ..write('expectedChaptersMin: $expectedChaptersMin, ')
+          ..write('expectedChaptersMax: $expectedChaptersMax, ')
+          ..write('realmSpan: $realmSpan, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $BookPlansTable extends BookPlans
+    with TableInfo<$BookPlansTable, BookPlan> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BookPlansTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _projectIdMeta =
+      const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<int> projectId = GeneratedColumn<int>(
+      'project_id', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _loglineMeta =
+      const VerificationMeta('logline');
+  @override
+  late final GeneratedColumn<String> logline = GeneratedColumn<String>(
+      'logline', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _themeMeta = const VerificationMeta('theme');
+  @override
+  late final GeneratedColumn<String> theme = GeneratedColumn<String>(
+      'theme', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _premiseMeta =
+      const VerificationMeta('premise');
+  @override
+  late final GeneratedColumn<String> premise = GeneratedColumn<String>(
+      'premise', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _mainArcMeta =
+      const VerificationMeta('mainArc');
+  @override
+  late final GeneratedColumn<String> mainArc = GeneratedColumn<String>(
+      'main_arc', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _endingMeta = const VerificationMeta('ending');
+  @override
+  late final GeneratedColumn<String> ending = GeneratedColumn<String>(
+      'ending', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _toneMeta = const VerificationMeta('tone');
+  @override
+  late final GeneratedColumn<String> tone = GeneratedColumn<String>(
+      'tone', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+      'notes', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(''));
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+      'source', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('manual'));
+  static const VerificationMeta _updatedAtMeta =
+      const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+      'updated_at', aliasedName, true,
+      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        projectId,
+        logline,
+        theme,
+        premise,
+        mainArc,
+        ending,
+        tone,
+        notes,
+        source,
+        updatedAt
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'book_plans';
+  @override
+  VerificationContext validateIntegrity(Insertable<BookPlan> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta,
+          projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('logline')) {
+      context.handle(_loglineMeta,
+          logline.isAcceptableOrUnknown(data['logline']!, _loglineMeta));
+    }
+    if (data.containsKey('theme')) {
+      context.handle(
+          _themeMeta, theme.isAcceptableOrUnknown(data['theme']!, _themeMeta));
+    }
+    if (data.containsKey('premise')) {
+      context.handle(_premiseMeta,
+          premise.isAcceptableOrUnknown(data['premise']!, _premiseMeta));
+    }
+    if (data.containsKey('main_arc')) {
+      context.handle(_mainArcMeta,
+          mainArc.isAcceptableOrUnknown(data['main_arc']!, _mainArcMeta));
+    }
+    if (data.containsKey('ending')) {
+      context.handle(_endingMeta,
+          ending.isAcceptableOrUnknown(data['ending']!, _endingMeta));
+    }
+    if (data.containsKey('tone')) {
+      context.handle(
+          _toneMeta, tone.isAcceptableOrUnknown(data['tone']!, _toneMeta));
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+          _notesMeta, notes.isAcceptableOrUnknown(data['notes']!, _notesMeta));
+    }
+    if (data.containsKey('source')) {
+      context.handle(_sourceMeta,
+          source.isAcceptableOrUnknown(data['source']!, _sourceMeta));
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta,
+          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+        {projectId},
+      ];
+  @override
+  BookPlan map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BookPlan(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}project_id'])!,
+      logline: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}logline'])!,
+      theme: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}theme'])!,
+      premise: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}premise'])!,
+      mainArc: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}main_arc'])!,
+      ending: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}ending'])!,
+      tone: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}tone'])!,
+      notes: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}notes'])!,
+      source: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}source'])!,
+      updatedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
+    );
+  }
+
+  @override
+  $BookPlansTable createAlias(String alias) {
+    return $BookPlansTable(attachedDatabase, alias);
+  }
+}
+
+class BookPlan extends DataClass implements Insertable<BookPlan> {
+  final int id;
+  final int projectId;
+
+  /// 一句话故事：这本书到底讲什么（卖给编辑的那句）
+  final String logline;
+
+  /// 主题：想说的道理，读者合上书之后剩下的那句
+  final String theme;
+
+  /// 设定底色：世界观/时代/规则里最容易写崩的那一条
+  final String premise;
+
+  /// 主线：主角从哪儿走到哪儿，中间最大的那根弦
+  final String mainArc;
+
+  /// 结局：终点是什么，用来判断每一章是不是在往那儿走
+  final String ending;
+
+  /// 基调：爽、虐、悬、暖……给全书定个口味
+  final String tone;
+
+  /// 其他约束：篇幅、读者、参考书、忌讳
+  final String notes;
+
+  /// manual = 作者手写；digest = 从正文/卷概要汇总生成
+  final String source;
+  final DateTime? updatedAt;
+  const BookPlan(
+      {required this.id,
+      required this.projectId,
+      required this.logline,
+      required this.theme,
+      required this.premise,
+      required this.mainArc,
+      required this.ending,
+      required this.tone,
+      required this.notes,
+      required this.source,
+      this.updatedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['project_id'] = Variable<int>(projectId);
+    map['logline'] = Variable<String>(logline);
+    map['theme'] = Variable<String>(theme);
+    map['premise'] = Variable<String>(premise);
+    map['main_arc'] = Variable<String>(mainArc);
+    map['ending'] = Variable<String>(ending);
+    map['tone'] = Variable<String>(tone);
+    map['notes'] = Variable<String>(notes);
+    map['source'] = Variable<String>(source);
+    if (!nullToAbsent || updatedAt != null) {
+      map['updated_at'] = Variable<DateTime>(updatedAt);
+    }
+    return map;
+  }
+
+  BookPlansCompanion toCompanion(bool nullToAbsent) {
+    return BookPlansCompanion(
+      id: Value(id),
+      projectId: Value(projectId),
+      logline: Value(logline),
+      theme: Value(theme),
+      premise: Value(premise),
+      mainArc: Value(mainArc),
+      ending: Value(ending),
+      tone: Value(tone),
+      notes: Value(notes),
+      source: Value(source),
+      updatedAt: updatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(updatedAt),
+    );
+  }
+
+  factory BookPlan.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BookPlan(
+      id: serializer.fromJson<int>(json['id']),
+      projectId: serializer.fromJson<int>(json['projectId']),
+      logline: serializer.fromJson<String>(json['logline']),
+      theme: serializer.fromJson<String>(json['theme']),
+      premise: serializer.fromJson<String>(json['premise']),
+      mainArc: serializer.fromJson<String>(json['mainArc']),
+      ending: serializer.fromJson<String>(json['ending']),
+      tone: serializer.fromJson<String>(json['tone']),
+      notes: serializer.fromJson<String>(json['notes']),
+      source: serializer.fromJson<String>(json['source']),
+      updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'projectId': serializer.toJson<int>(projectId),
+      'logline': serializer.toJson<String>(logline),
+      'theme': serializer.toJson<String>(theme),
+      'premise': serializer.toJson<String>(premise),
+      'mainArc': serializer.toJson<String>(mainArc),
+      'ending': serializer.toJson<String>(ending),
+      'tone': serializer.toJson<String>(tone),
+      'notes': serializer.toJson<String>(notes),
+      'source': serializer.toJson<String>(source),
+      'updatedAt': serializer.toJson<DateTime?>(updatedAt),
+    };
+  }
+
+  BookPlan copyWith(
+          {int? id,
+          int? projectId,
+          String? logline,
+          String? theme,
+          String? premise,
+          String? mainArc,
+          String? ending,
+          String? tone,
+          String? notes,
+          String? source,
+          Value<DateTime?> updatedAt = const Value.absent()}) =>
+      BookPlan(
+        id: id ?? this.id,
+        projectId: projectId ?? this.projectId,
+        logline: logline ?? this.logline,
+        theme: theme ?? this.theme,
+        premise: premise ?? this.premise,
+        mainArc: mainArc ?? this.mainArc,
+        ending: ending ?? this.ending,
+        tone: tone ?? this.tone,
+        notes: notes ?? this.notes,
+        source: source ?? this.source,
+        updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
+      );
+  BookPlan copyWithCompanion(BookPlansCompanion data) {
+    return BookPlan(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      logline: data.logline.present ? data.logline.value : this.logline,
+      theme: data.theme.present ? data.theme.value : this.theme,
+      premise: data.premise.present ? data.premise.value : this.premise,
+      mainArc: data.mainArc.present ? data.mainArc.value : this.mainArc,
+      ending: data.ending.present ? data.ending.value : this.ending,
+      tone: data.tone.present ? data.tone.value : this.tone,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      source: data.source.present ? data.source.value : this.source,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookPlan(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('logline: $logline, ')
+          ..write('theme: $theme, ')
+          ..write('premise: $premise, ')
+          ..write('mainArc: $mainArc, ')
+          ..write('ending: $ending, ')
+          ..write('tone: $tone, ')
+          ..write('notes: $notes, ')
+          ..write('source: $source, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, projectId, logline, theme, premise,
+      mainArc, ending, tone, notes, source, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BookPlan &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.logline == this.logline &&
+          other.theme == this.theme &&
+          other.premise == this.premise &&
+          other.mainArc == this.mainArc &&
+          other.ending == this.ending &&
+          other.tone == this.tone &&
+          other.notes == this.notes &&
+          other.source == this.source &&
+          other.updatedAt == this.updatedAt);
+}
+
+class BookPlansCompanion extends UpdateCompanion<BookPlan> {
+  final Value<int> id;
+  final Value<int> projectId;
+  final Value<String> logline;
+  final Value<String> theme;
+  final Value<String> premise;
+  final Value<String> mainArc;
+  final Value<String> ending;
+  final Value<String> tone;
+  final Value<String> notes;
+  final Value<String> source;
+  final Value<DateTime?> updatedAt;
+  const BookPlansCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.logline = const Value.absent(),
+    this.theme = const Value.absent(),
+    this.premise = const Value.absent(),
+    this.mainArc = const Value.absent(),
+    this.ending = const Value.absent(),
+    this.tone = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.source = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  BookPlansCompanion.insert({
+    this.id = const Value.absent(),
+    required int projectId,
+    this.logline = const Value.absent(),
+    this.theme = const Value.absent(),
+    this.premise = const Value.absent(),
+    this.mainArc = const Value.absent(),
+    this.ending = const Value.absent(),
+    this.tone = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.source = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  }) : projectId = Value(projectId);
+  static Insertable<BookPlan> custom({
+    Expression<int>? id,
+    Expression<int>? projectId,
+    Expression<String>? logline,
+    Expression<String>? theme,
+    Expression<String>? premise,
+    Expression<String>? mainArc,
+    Expression<String>? ending,
+    Expression<String>? tone,
+    Expression<String>? notes,
+    Expression<String>? source,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (logline != null) 'logline': logline,
+      if (theme != null) 'theme': theme,
+      if (premise != null) 'premise': premise,
+      if (mainArc != null) 'main_arc': mainArc,
+      if (ending != null) 'ending': ending,
+      if (tone != null) 'tone': tone,
+      if (notes != null) 'notes': notes,
+      if (source != null) 'source': source,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  BookPlansCompanion copyWith(
+      {Value<int>? id,
+      Value<int>? projectId,
+      Value<String>? logline,
+      Value<String>? theme,
+      Value<String>? premise,
+      Value<String>? mainArc,
+      Value<String>? ending,
+      Value<String>? tone,
+      Value<String>? notes,
+      Value<String>? source,
+      Value<DateTime?>? updatedAt}) {
+    return BookPlansCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      logline: logline ?? this.logline,
+      theme: theme ?? this.theme,
+      premise: premise ?? this.premise,
+      mainArc: mainArc ?? this.mainArc,
+      ending: ending ?? this.ending,
+      tone: tone ?? this.tone,
+      notes: notes ?? this.notes,
+      source: source ?? this.source,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<int>(projectId.value);
+    }
+    if (logline.present) {
+      map['logline'] = Variable<String>(logline.value);
+    }
+    if (theme.present) {
+      map['theme'] = Variable<String>(theme.value);
+    }
+    if (premise.present) {
+      map['premise'] = Variable<String>(premise.value);
+    }
+    if (mainArc.present) {
+      map['main_arc'] = Variable<String>(mainArc.value);
+    }
+    if (ending.present) {
+      map['ending'] = Variable<String>(ending.value);
+    }
+    if (tone.present) {
+      map['tone'] = Variable<String>(tone.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookPlansCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('logline: $logline, ')
+          ..write('theme: $theme, ')
+          ..write('premise: $premise, ')
+          ..write('mainArc: $mainArc, ')
+          ..write('ending: $ending, ')
+          ..write('tone: $tone, ')
+          ..write('notes: $notes, ')
+          ..write('source: $source, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -7730,6 +9547,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PlotlinesTable plotlines = $PlotlinesTable(this);
   late final $PlotlineBeatsTable plotlineBeats = $PlotlineBeatsTable(this);
   late final $EntityFactsTable entityFacts = $EntityFactsTable(this);
+  late final $ChapterOutlinesTable chapterOutlines =
+      $ChapterOutlinesTable(this);
+  late final $VolumesTable volumes = $VolumesTable(this);
+  late final $BookPlansTable bookPlans = $BookPlansTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -7753,7 +9574,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         dailyWords,
         plotlines,
         plotlineBeats,
-        entityFacts
+        entityFacts,
+        chapterOutlines,
+        volumes,
+        bookPlans
       ];
 }
 
@@ -8000,6 +9824,7 @@ typedef $$ChaptersTableCreateCompanionBuilder = ChaptersCompanion Function({
   Value<String> status,
   Value<int> wordCount,
   Value<String> note,
+  Value<int?> volumeId,
   Value<DateTime> updatedAt,
 });
 typedef $$ChaptersTableUpdateCompanionBuilder = ChaptersCompanion Function({
@@ -8011,6 +9836,7 @@ typedef $$ChaptersTableUpdateCompanionBuilder = ChaptersCompanion Function({
   Value<String> status,
   Value<int> wordCount,
   Value<String> note,
+  Value<int?> volumeId,
   Value<DateTime> updatedAt,
 });
 
@@ -8046,6 +9872,9 @@ class $$ChaptersTableFilterComposer
 
   ColumnFilters<String> get note => $composableBuilder(
       column: $table.note, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get volumeId => $composableBuilder(
+      column: $table.volumeId, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get updatedAt => $composableBuilder(
       column: $table.updatedAt, builder: (column) => ColumnFilters(column));
@@ -8084,6 +9913,9 @@ class $$ChaptersTableOrderingComposer
   ColumnOrderings<String> get note => $composableBuilder(
       column: $table.note, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get volumeId => $composableBuilder(
+      column: $table.volumeId, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
       column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
 }
@@ -8121,6 +9953,9 @@ class $$ChaptersTableAnnotationComposer
   GeneratedColumn<String> get note =>
       $composableBuilder(column: $table.note, builder: (column) => column);
 
+  GeneratedColumn<int> get volumeId =>
+      $composableBuilder(column: $table.volumeId, builder: (column) => column);
+
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
@@ -8156,6 +9991,7 @@ class $$ChaptersTableTableManager extends RootTableManager<
             Value<String> status = const Value.absent(),
             Value<int> wordCount = const Value.absent(),
             Value<String> note = const Value.absent(),
+            Value<int?> volumeId = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
           }) =>
               ChaptersCompanion(
@@ -8167,6 +10003,7 @@ class $$ChaptersTableTableManager extends RootTableManager<
             status: status,
             wordCount: wordCount,
             note: note,
+            volumeId: volumeId,
             updatedAt: updatedAt,
           ),
           createCompanionCallback: ({
@@ -8178,6 +10015,7 @@ class $$ChaptersTableTableManager extends RootTableManager<
             Value<String> status = const Value.absent(),
             Value<int> wordCount = const Value.absent(),
             Value<String> note = const Value.absent(),
+            Value<int?> volumeId = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
           }) =>
               ChaptersCompanion.insert(
@@ -8189,6 +10027,7 @@ class $$ChaptersTableTableManager extends RootTableManager<
             status: status,
             wordCount: wordCount,
             note: note,
+            volumeId: volumeId,
             updatedAt: updatedAt,
           ),
           withReferenceMapper: (p0) => p0
@@ -11626,6 +13465,811 @@ typedef $$EntityFactsTableProcessedTableManager = ProcessedTableManager<
     (EntityFact, BaseReferences<_$AppDatabase, $EntityFactsTable, EntityFact>),
     EntityFact,
     PrefetchHooks Function()>;
+typedef $$ChapterOutlinesTableCreateCompanionBuilder = ChapterOutlinesCompanion
+    Function({
+  Value<int> id,
+  required int projectId,
+  required int chapterId,
+  Value<String> goal,
+  Value<String> conflict,
+  Value<String> hook,
+  Value<String> payoff,
+  Value<String> pov,
+  Value<int> wordBudget,
+  Value<String> summary,
+  Value<String> note,
+  Value<String> source,
+  Value<DateTime?> updatedAt,
+});
+typedef $$ChapterOutlinesTableUpdateCompanionBuilder = ChapterOutlinesCompanion
+    Function({
+  Value<int> id,
+  Value<int> projectId,
+  Value<int> chapterId,
+  Value<String> goal,
+  Value<String> conflict,
+  Value<String> hook,
+  Value<String> payoff,
+  Value<String> pov,
+  Value<int> wordBudget,
+  Value<String> summary,
+  Value<String> note,
+  Value<String> source,
+  Value<DateTime?> updatedAt,
+});
+
+class $$ChapterOutlinesTableFilterComposer
+    extends Composer<_$AppDatabase, $ChapterOutlinesTable> {
+  $$ChapterOutlinesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get projectId => $composableBuilder(
+      column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get chapterId => $composableBuilder(
+      column: $table.chapterId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get goal => $composableBuilder(
+      column: $table.goal, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get conflict => $composableBuilder(
+      column: $table.conflict, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get hook => $composableBuilder(
+      column: $table.hook, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get payoff => $composableBuilder(
+      column: $table.payoff, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get pov => $composableBuilder(
+      column: $table.pov, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get wordBudget => $composableBuilder(
+      column: $table.wordBudget, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get summary => $composableBuilder(
+      column: $table.summary, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get note => $composableBuilder(
+      column: $table.note, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get source => $composableBuilder(
+      column: $table.source, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$ChapterOutlinesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ChapterOutlinesTable> {
+  $$ChapterOutlinesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get projectId => $composableBuilder(
+      column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get chapterId => $composableBuilder(
+      column: $table.chapterId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get goal => $composableBuilder(
+      column: $table.goal, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get conflict => $composableBuilder(
+      column: $table.conflict, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get hook => $composableBuilder(
+      column: $table.hook, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get payoff => $composableBuilder(
+      column: $table.payoff, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get pov => $composableBuilder(
+      column: $table.pov, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get wordBudget => $composableBuilder(
+      column: $table.wordBudget, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get summary => $composableBuilder(
+      column: $table.summary, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get note => $composableBuilder(
+      column: $table.note, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get source => $composableBuilder(
+      column: $table.source, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$ChapterOutlinesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ChapterOutlinesTable> {
+  $$ChapterOutlinesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<int> get chapterId =>
+      $composableBuilder(column: $table.chapterId, builder: (column) => column);
+
+  GeneratedColumn<String> get goal =>
+      $composableBuilder(column: $table.goal, builder: (column) => column);
+
+  GeneratedColumn<String> get conflict =>
+      $composableBuilder(column: $table.conflict, builder: (column) => column);
+
+  GeneratedColumn<String> get hook =>
+      $composableBuilder(column: $table.hook, builder: (column) => column);
+
+  GeneratedColumn<String> get payoff =>
+      $composableBuilder(column: $table.payoff, builder: (column) => column);
+
+  GeneratedColumn<String> get pov =>
+      $composableBuilder(column: $table.pov, builder: (column) => column);
+
+  GeneratedColumn<int> get wordBudget => $composableBuilder(
+      column: $table.wordBudget, builder: (column) => column);
+
+  GeneratedColumn<String> get summary =>
+      $composableBuilder(column: $table.summary, builder: (column) => column);
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$ChapterOutlinesTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $ChapterOutlinesTable,
+    ChapterOutline,
+    $$ChapterOutlinesTableFilterComposer,
+    $$ChapterOutlinesTableOrderingComposer,
+    $$ChapterOutlinesTableAnnotationComposer,
+    $$ChapterOutlinesTableCreateCompanionBuilder,
+    $$ChapterOutlinesTableUpdateCompanionBuilder,
+    (
+      ChapterOutline,
+      BaseReferences<_$AppDatabase, $ChapterOutlinesTable, ChapterOutline>
+    ),
+    ChapterOutline,
+    PrefetchHooks Function()> {
+  $$ChapterOutlinesTableTableManager(
+      _$AppDatabase db, $ChapterOutlinesTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ChapterOutlinesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ChapterOutlinesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ChapterOutlinesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<int> projectId = const Value.absent(),
+            Value<int> chapterId = const Value.absent(),
+            Value<String> goal = const Value.absent(),
+            Value<String> conflict = const Value.absent(),
+            Value<String> hook = const Value.absent(),
+            Value<String> payoff = const Value.absent(),
+            Value<String> pov = const Value.absent(),
+            Value<int> wordBudget = const Value.absent(),
+            Value<String> summary = const Value.absent(),
+            Value<String> note = const Value.absent(),
+            Value<String> source = const Value.absent(),
+            Value<DateTime?> updatedAt = const Value.absent(),
+          }) =>
+              ChapterOutlinesCompanion(
+            id: id,
+            projectId: projectId,
+            chapterId: chapterId,
+            goal: goal,
+            conflict: conflict,
+            hook: hook,
+            payoff: payoff,
+            pov: pov,
+            wordBudget: wordBudget,
+            summary: summary,
+            note: note,
+            source: source,
+            updatedAt: updatedAt,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required int projectId,
+            required int chapterId,
+            Value<String> goal = const Value.absent(),
+            Value<String> conflict = const Value.absent(),
+            Value<String> hook = const Value.absent(),
+            Value<String> payoff = const Value.absent(),
+            Value<String> pov = const Value.absent(),
+            Value<int> wordBudget = const Value.absent(),
+            Value<String> summary = const Value.absent(),
+            Value<String> note = const Value.absent(),
+            Value<String> source = const Value.absent(),
+            Value<DateTime?> updatedAt = const Value.absent(),
+          }) =>
+              ChapterOutlinesCompanion.insert(
+            id: id,
+            projectId: projectId,
+            chapterId: chapterId,
+            goal: goal,
+            conflict: conflict,
+            hook: hook,
+            payoff: payoff,
+            pov: pov,
+            wordBudget: wordBudget,
+            summary: summary,
+            note: note,
+            source: source,
+            updatedAt: updatedAt,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ));
+}
+
+typedef $$ChapterOutlinesTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $ChapterOutlinesTable,
+    ChapterOutline,
+    $$ChapterOutlinesTableFilterComposer,
+    $$ChapterOutlinesTableOrderingComposer,
+    $$ChapterOutlinesTableAnnotationComposer,
+    $$ChapterOutlinesTableCreateCompanionBuilder,
+    $$ChapterOutlinesTableUpdateCompanionBuilder,
+    (
+      ChapterOutline,
+      BaseReferences<_$AppDatabase, $ChapterOutlinesTable, ChapterOutline>
+    ),
+    ChapterOutline,
+    PrefetchHooks Function()>;
+typedef $$VolumesTableCreateCompanionBuilder = VolumesCompanion Function({
+  Value<int> id,
+  required int projectId,
+  required int index,
+  Value<String> title,
+  Value<String> goal,
+  Value<String> summary,
+  Value<String> status,
+  Value<int> wordBudget,
+  Value<int> expectedChaptersMin,
+  Value<int> expectedChaptersMax,
+  Value<String> realmSpan,
+  Value<DateTime?> updatedAt,
+});
+typedef $$VolumesTableUpdateCompanionBuilder = VolumesCompanion Function({
+  Value<int> id,
+  Value<int> projectId,
+  Value<int> index,
+  Value<String> title,
+  Value<String> goal,
+  Value<String> summary,
+  Value<String> status,
+  Value<int> wordBudget,
+  Value<int> expectedChaptersMin,
+  Value<int> expectedChaptersMax,
+  Value<String> realmSpan,
+  Value<DateTime?> updatedAt,
+});
+
+class $$VolumesTableFilterComposer
+    extends Composer<_$AppDatabase, $VolumesTable> {
+  $$VolumesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get projectId => $composableBuilder(
+      column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get index => $composableBuilder(
+      column: $table.index, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get title => $composableBuilder(
+      column: $table.title, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get goal => $composableBuilder(
+      column: $table.goal, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get summary => $composableBuilder(
+      column: $table.summary, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get status => $composableBuilder(
+      column: $table.status, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get wordBudget => $composableBuilder(
+      column: $table.wordBudget, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get expectedChaptersMin => $composableBuilder(
+      column: $table.expectedChaptersMin,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get expectedChaptersMax => $composableBuilder(
+      column: $table.expectedChaptersMax,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get realmSpan => $composableBuilder(
+      column: $table.realmSpan, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$VolumesTableOrderingComposer
+    extends Composer<_$AppDatabase, $VolumesTable> {
+  $$VolumesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get projectId => $composableBuilder(
+      column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get index => $composableBuilder(
+      column: $table.index, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get title => $composableBuilder(
+      column: $table.title, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get goal => $composableBuilder(
+      column: $table.goal, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get summary => $composableBuilder(
+      column: $table.summary, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get status => $composableBuilder(
+      column: $table.status, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get wordBudget => $composableBuilder(
+      column: $table.wordBudget, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get expectedChaptersMin => $composableBuilder(
+      column: $table.expectedChaptersMin,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get expectedChaptersMax => $composableBuilder(
+      column: $table.expectedChaptersMax,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get realmSpan => $composableBuilder(
+      column: $table.realmSpan, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$VolumesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $VolumesTable> {
+  $$VolumesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<int> get index =>
+      $composableBuilder(column: $table.index, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get goal =>
+      $composableBuilder(column: $table.goal, builder: (column) => column);
+
+  GeneratedColumn<String> get summary =>
+      $composableBuilder(column: $table.summary, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get wordBudget => $composableBuilder(
+      column: $table.wordBudget, builder: (column) => column);
+
+  GeneratedColumn<int> get expectedChaptersMin => $composableBuilder(
+      column: $table.expectedChaptersMin, builder: (column) => column);
+
+  GeneratedColumn<int> get expectedChaptersMax => $composableBuilder(
+      column: $table.expectedChaptersMax, builder: (column) => column);
+
+  GeneratedColumn<String> get realmSpan =>
+      $composableBuilder(column: $table.realmSpan, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$VolumesTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $VolumesTable,
+    Volume,
+    $$VolumesTableFilterComposer,
+    $$VolumesTableOrderingComposer,
+    $$VolumesTableAnnotationComposer,
+    $$VolumesTableCreateCompanionBuilder,
+    $$VolumesTableUpdateCompanionBuilder,
+    (Volume, BaseReferences<_$AppDatabase, $VolumesTable, Volume>),
+    Volume,
+    PrefetchHooks Function()> {
+  $$VolumesTableTableManager(_$AppDatabase db, $VolumesTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$VolumesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$VolumesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$VolumesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<int> projectId = const Value.absent(),
+            Value<int> index = const Value.absent(),
+            Value<String> title = const Value.absent(),
+            Value<String> goal = const Value.absent(),
+            Value<String> summary = const Value.absent(),
+            Value<String> status = const Value.absent(),
+            Value<int> wordBudget = const Value.absent(),
+            Value<int> expectedChaptersMin = const Value.absent(),
+            Value<int> expectedChaptersMax = const Value.absent(),
+            Value<String> realmSpan = const Value.absent(),
+            Value<DateTime?> updatedAt = const Value.absent(),
+          }) =>
+              VolumesCompanion(
+            id: id,
+            projectId: projectId,
+            index: index,
+            title: title,
+            goal: goal,
+            summary: summary,
+            status: status,
+            wordBudget: wordBudget,
+            expectedChaptersMin: expectedChaptersMin,
+            expectedChaptersMax: expectedChaptersMax,
+            realmSpan: realmSpan,
+            updatedAt: updatedAt,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required int projectId,
+            required int index,
+            Value<String> title = const Value.absent(),
+            Value<String> goal = const Value.absent(),
+            Value<String> summary = const Value.absent(),
+            Value<String> status = const Value.absent(),
+            Value<int> wordBudget = const Value.absent(),
+            Value<int> expectedChaptersMin = const Value.absent(),
+            Value<int> expectedChaptersMax = const Value.absent(),
+            Value<String> realmSpan = const Value.absent(),
+            Value<DateTime?> updatedAt = const Value.absent(),
+          }) =>
+              VolumesCompanion.insert(
+            id: id,
+            projectId: projectId,
+            index: index,
+            title: title,
+            goal: goal,
+            summary: summary,
+            status: status,
+            wordBudget: wordBudget,
+            expectedChaptersMin: expectedChaptersMin,
+            expectedChaptersMax: expectedChaptersMax,
+            realmSpan: realmSpan,
+            updatedAt: updatedAt,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ));
+}
+
+typedef $$VolumesTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $VolumesTable,
+    Volume,
+    $$VolumesTableFilterComposer,
+    $$VolumesTableOrderingComposer,
+    $$VolumesTableAnnotationComposer,
+    $$VolumesTableCreateCompanionBuilder,
+    $$VolumesTableUpdateCompanionBuilder,
+    (Volume, BaseReferences<_$AppDatabase, $VolumesTable, Volume>),
+    Volume,
+    PrefetchHooks Function()>;
+typedef $$BookPlansTableCreateCompanionBuilder = BookPlansCompanion Function({
+  Value<int> id,
+  required int projectId,
+  Value<String> logline,
+  Value<String> theme,
+  Value<String> premise,
+  Value<String> mainArc,
+  Value<String> ending,
+  Value<String> tone,
+  Value<String> notes,
+  Value<String> source,
+  Value<DateTime?> updatedAt,
+});
+typedef $$BookPlansTableUpdateCompanionBuilder = BookPlansCompanion Function({
+  Value<int> id,
+  Value<int> projectId,
+  Value<String> logline,
+  Value<String> theme,
+  Value<String> premise,
+  Value<String> mainArc,
+  Value<String> ending,
+  Value<String> tone,
+  Value<String> notes,
+  Value<String> source,
+  Value<DateTime?> updatedAt,
+});
+
+class $$BookPlansTableFilterComposer
+    extends Composer<_$AppDatabase, $BookPlansTable> {
+  $$BookPlansTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get projectId => $composableBuilder(
+      column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get logline => $composableBuilder(
+      column: $table.logline, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get theme => $composableBuilder(
+      column: $table.theme, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get premise => $composableBuilder(
+      column: $table.premise, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get mainArc => $composableBuilder(
+      column: $table.mainArc, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get ending => $composableBuilder(
+      column: $table.ending, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get tone => $composableBuilder(
+      column: $table.tone, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get notes => $composableBuilder(
+      column: $table.notes, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get source => $composableBuilder(
+      column: $table.source, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$BookPlansTableOrderingComposer
+    extends Composer<_$AppDatabase, $BookPlansTable> {
+  $$BookPlansTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get projectId => $composableBuilder(
+      column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get logline => $composableBuilder(
+      column: $table.logline, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get theme => $composableBuilder(
+      column: $table.theme, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get premise => $composableBuilder(
+      column: $table.premise, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get mainArc => $composableBuilder(
+      column: $table.mainArc, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get ending => $composableBuilder(
+      column: $table.ending, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get tone => $composableBuilder(
+      column: $table.tone, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+      column: $table.notes, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get source => $composableBuilder(
+      column: $table.source, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$BookPlansTableAnnotationComposer
+    extends Composer<_$AppDatabase, $BookPlansTable> {
+  $$BookPlansTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get logline =>
+      $composableBuilder(column: $table.logline, builder: (column) => column);
+
+  GeneratedColumn<String> get theme =>
+      $composableBuilder(column: $table.theme, builder: (column) => column);
+
+  GeneratedColumn<String> get premise =>
+      $composableBuilder(column: $table.premise, builder: (column) => column);
+
+  GeneratedColumn<String> get mainArc =>
+      $composableBuilder(column: $table.mainArc, builder: (column) => column);
+
+  GeneratedColumn<String> get ending =>
+      $composableBuilder(column: $table.ending, builder: (column) => column);
+
+  GeneratedColumn<String> get tone =>
+      $composableBuilder(column: $table.tone, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$BookPlansTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $BookPlansTable,
+    BookPlan,
+    $$BookPlansTableFilterComposer,
+    $$BookPlansTableOrderingComposer,
+    $$BookPlansTableAnnotationComposer,
+    $$BookPlansTableCreateCompanionBuilder,
+    $$BookPlansTableUpdateCompanionBuilder,
+    (BookPlan, BaseReferences<_$AppDatabase, $BookPlansTable, BookPlan>),
+    BookPlan,
+    PrefetchHooks Function()> {
+  $$BookPlansTableTableManager(_$AppDatabase db, $BookPlansTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BookPlansTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BookPlansTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BookPlansTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<int> projectId = const Value.absent(),
+            Value<String> logline = const Value.absent(),
+            Value<String> theme = const Value.absent(),
+            Value<String> premise = const Value.absent(),
+            Value<String> mainArc = const Value.absent(),
+            Value<String> ending = const Value.absent(),
+            Value<String> tone = const Value.absent(),
+            Value<String> notes = const Value.absent(),
+            Value<String> source = const Value.absent(),
+            Value<DateTime?> updatedAt = const Value.absent(),
+          }) =>
+              BookPlansCompanion(
+            id: id,
+            projectId: projectId,
+            logline: logline,
+            theme: theme,
+            premise: premise,
+            mainArc: mainArc,
+            ending: ending,
+            tone: tone,
+            notes: notes,
+            source: source,
+            updatedAt: updatedAt,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required int projectId,
+            Value<String> logline = const Value.absent(),
+            Value<String> theme = const Value.absent(),
+            Value<String> premise = const Value.absent(),
+            Value<String> mainArc = const Value.absent(),
+            Value<String> ending = const Value.absent(),
+            Value<String> tone = const Value.absent(),
+            Value<String> notes = const Value.absent(),
+            Value<String> source = const Value.absent(),
+            Value<DateTime?> updatedAt = const Value.absent(),
+          }) =>
+              BookPlansCompanion.insert(
+            id: id,
+            projectId: projectId,
+            logline: logline,
+            theme: theme,
+            premise: premise,
+            mainArc: mainArc,
+            ending: ending,
+            tone: tone,
+            notes: notes,
+            source: source,
+            updatedAt: updatedAt,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ));
+}
+
+typedef $$BookPlansTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $BookPlansTable,
+    BookPlan,
+    $$BookPlansTableFilterComposer,
+    $$BookPlansTableOrderingComposer,
+    $$BookPlansTableAnnotationComposer,
+    $$BookPlansTableCreateCompanionBuilder,
+    $$BookPlansTableUpdateCompanionBuilder,
+    (BookPlan, BaseReferences<_$AppDatabase, $BookPlansTable, BookPlan>),
+    BookPlan,
+    PrefetchHooks Function()>;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -11668,4 +14312,10 @@ class $AppDatabaseManager {
       $$PlotlineBeatsTableTableManager(_db, _db.plotlineBeats);
   $$EntityFactsTableTableManager get entityFacts =>
       $$EntityFactsTableTableManager(_db, _db.entityFacts);
+  $$ChapterOutlinesTableTableManager get chapterOutlines =>
+      $$ChapterOutlinesTableTableManager(_db, _db.chapterOutlines);
+  $$VolumesTableTableManager get volumes =>
+      $$VolumesTableTableManager(_db, _db.volumes);
+  $$BookPlansTableTableManager get bookPlans =>
+      $$BookPlansTableTableManager(_db, _db.bookPlans);
 }

@@ -33,9 +33,11 @@ class _EntityHeatmapScreenState extends ConsumerState<EntityHeatmapScreen> {
   @override
   Widget build(BuildContext context) {
     final pid = widget.projectId;
-    final chapters = ref.watch(chaptersProvider(pid)).value ?? const <Chapter>[];
+    final chapters =
+        ref.watch(chaptersProvider(pid)).value ?? const <Chapter>[];
     final entities = ref.watch(entitiesProvider(pid)).value ?? const <Entity>[];
-    final mentions = ref.watch(mentionsProvider(pid)).value ?? const <Mention>[];
+    final mentions =
+        ref.watch(mentionsProvider(pid)).value ?? const <Mention>[];
 
     final ordered = [...chapters]..sort((a, b) => a.index.compareTo(b.index));
     final matrix = buildEntityHeatMatrix(

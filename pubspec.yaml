@@ -1,7 +1,7 @@
-name: kedao
+﻿name: kedao
 description: "可道 · 小说写作知识图谱 — 正文与图谱双向绑定的长篇小说写作台"
 publish_to: 'none'
-version: 1.1.0+1
+version: 1.5.0+5
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
@@ -50,7 +50,7 @@ msix_config:
   publisher_display_name: Kedao
   identity_name: com.kedao.mopu
   description: 本地优先的长篇小说写作台：章节、人物关系图谱、时间线、伏笔与一致性校验。
-  msix_version: 1.1.0.0
+  msix_version: 1.5.0.0
   logo_path: assets/icon/app_icon.png
   capabilities: internetClient
   # 本地自签发布者：必须与自签证书 Subject 完全一致（scripts/gen_dev_cert.ps1 生成

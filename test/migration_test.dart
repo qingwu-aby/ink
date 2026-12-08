@@ -184,6 +184,9 @@ void main() {
       'paragraphs',
       'sync_marks',
       'project_tombstones',
+      'chapter_outlines',
+      'volumes',
+      'book_plans',
     ]) {
       expect(tables, contains(name), reason: '升级后缺少表 $name');
     }
@@ -204,6 +207,38 @@ void main() {
     final foreshadows = await db.foreshadowsOf(projects.first.id);
     expect(foreshadows.single.status, 'abandoned');
     await db.setDailyGoal(projects.first.id, 1500);
+
+    // v9 在既有 chapters 上加了 volume_id：老章默认「未分卷」，升级后能直接归档
+    final volumeId = await db.createVolume(
+      projectId: projects.first.id,
+      title: '卷一',
+    );
+    final chapterId = (await db.chaptersOf(projects.first.id)).single.id;
+    await db.assignChaptersToVolume(
+      projectId: projects.first.id,
+      chapterIds: [chapterId],
+      volumeId: volumeId,
+    );
+    expect((await db.chaptersOf(projects.first.id)).single.volumeId, volumeId);
+    await db.saveBookPlan(projectId: projects.first.id, logline: '升级后补的总纲');
+    expect((await db.bookPlanOf(projects.first.id))!.logline, '升级后补的总纲');
+
+    // v10 在 volumes 上加了预期章数区间与境界跃迁：老卷默认 0/空，升级后能直接写读
+    final upgradedVolume = (await db.volumeOf(volumeId))!;
+    expect(upgradedVolume.expectedChaptersMin, 0);
+    expect(upgradedVolume.expectedChaptersMax, 0);
+    expect(upgradedVolume.realmSpan, isEmpty);
+    await db.updateVolume(
+      upgradedVolume.copyWith(
+        expectedChaptersMin: 25,
+        expectedChaptersMax: 30,
+        realmSpan: '蕴灵 → 铭印',
+      ),
+    );
+    final rereadVolume = (await db.volumeOf(volumeId))!;
+    expect(rereadVolume.expectedChaptersMin, 25);
+    expect(rereadVolume.expectedChaptersMax, 30);
+    expect(rereadVolume.realmSpan, '蕴灵 → 铭印');
 
     await db.close();
   });

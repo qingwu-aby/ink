@@ -1,13 +1,18 @@
-﻿import 'package:flutter/material.dart';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../data/db/app_database.dart';
+import '../domain/backup/backup_service.dart';
 import '../domain/lint/lint_engine.dart';
 import '../domain/style/style_checker.dart';
 import '../domain/llm/ai_settings_store.dart';
 import '../domain/llm/llm_client.dart';
 import '../domain/suggest/suggestion_engine.dart';
 import '../domain/sync/sync_settings.dart';
+import '../domain/text/draft_journal.dart';
 import '../domain/text/entity_matcher.dart';
 
 /// 由 main() 覆盖为真实实例，避免重复打开数据库。
@@ -50,11 +55,13 @@ final entityProvider = StreamProvider.family<Entity, int>((ref, eid) {
   return ref.watch(databaseProvider).watchEntity(eid);
 });
 
-final relationsProvider = StreamProvider.family<List<Relation>, int>((ref, pid) {
+final relationsProvider =
+    StreamProvider.family<List<Relation>, int>((ref, pid) {
   return ref.watch(databaseProvider).watchRelations(pid);
 });
 
-final foreshadowsProvider = StreamProvider.family<List<Foreshadow>, int>((ref, pid) {
+final foreshadowsProvider =
+    StreamProvider.family<List<Foreshadow>, int>((ref, pid) {
   return ref.watch(databaseProvider).watchForeshadows(pid);
 });
 
@@ -62,12 +69,14 @@ final mentionsProvider = StreamProvider.family<List<Mention>, int>((ref, pid) {
   return ref.watch(databaseProvider).watchAllMentions(pid);
 });
 
-final mentionCountsProvider = FutureProvider.family<Map<int, int>, int>((ref, pid) async {
+final mentionCountsProvider =
+    FutureProvider.family<Map<int, int>, int>((ref, pid) async {
   ref.watch(mentionsProvider(pid));
   return ref.watch(databaseProvider).mentionCounts(pid);
 });
 
-final statsProvider = FutureProvider.family<ProjectStats, int>((ref, pid) async {
+final statsProvider =
+    FutureProvider.family<ProjectStats, int>((ref, pid) async {
   // 依赖三张表，任何一张变化都要重算
   ref.watch(chaptersProvider(pid));
   ref.watch(entitiesProvider(pid));
@@ -76,8 +85,8 @@ final statsProvider = FutureProvider.family<ProjectStats, int>((ref, pid) async 
   return ref.watch(databaseProvider).statsOf(pid);
 });
 
-
-final suggestionsProvider = FutureProvider.family<List<Suggestion>, int>((ref, pid) async {
+final suggestionsProvider =
+    FutureProvider.family<List<Suggestion>, int>((ref, pid) async {
   final chapters = await ref.watch(chaptersProvider(pid).future);
   final entities = await ref.watch(entitiesProvider(pid).future);
   final relations = await ref.watch(relationsProvider(pid).future);
@@ -102,7 +111,8 @@ final scenesProvider = StreamProvider.family<List<Scene>, int>((ref, pid) {
   return ref.watch(databaseProvider).watchScenes(pid);
 });
 
-final sceneCountsProvider = FutureProvider.family<Map<int, int>, int>((ref, pid) async {
+final sceneCountsProvider =
+    FutureProvider.family<Map<int, int>, int>((ref, pid) async {
   ref.watch(scenesProvider(pid));
   return ref.watch(databaseProvider).sceneCounts(pid);
 });
@@ -116,11 +126,13 @@ final eventsProvider = StreamProvider.family<List<StoryEvent>, int>((ref, pid) {
   return ref.watch(databaseProvider).watchEvents(pid);
 });
 
-final plotlinesProvider = StreamProvider.family<List<Plotline>, int>((ref, pid) {
+final plotlinesProvider =
+    StreamProvider.family<List<Plotline>, int>((ref, pid) {
   return ref.watch(databaseProvider).watchPlotlines(pid);
 });
 
-final beatsProvider = StreamProvider.family<List<PlotlineBeat>, int>((ref, pid) {
+final beatsProvider =
+    StreamProvider.family<List<PlotlineBeat>, int>((ref, pid) {
   return ref.watch(databaseProvider).watchBeats(pid);
 });
 
@@ -128,13 +140,39 @@ final factsProvider = StreamProvider.family<List<EntityFact>, int>((ref, eid) {
   return ref.watch(databaseProvider).watchFactsOfEntity(eid);
 });
 
-final dailyWordsProvider = StreamProvider.family<List<DailyWord>, int>((ref, pid) {
+final dailyWordsProvider =
+    StreamProvider.family<List<DailyWord>, int>((ref, pid) {
   return ref.watch(databaseProvider).watchDailyWords(pid);
+});
+
+// ───────────────────────────── 章纲（目标 / 冲突 / 钩子 / 字数预算） ─────────────────────────────
+
+final outlineCardsProvider =
+    StreamProvider.family<List<ChapterOutlineCard>, int>((ref, pid) {
+  return ref.watch(databaseProvider).watchOutlineCards(pid);
+});
+
+final outlineProvider = StreamProvider.family<ChapterOutline?, int>((ref, cid) {
+  return ref.watch(databaseProvider).watchOutline(cid);
+});
+
+// ───────────────────────────── 总纲 / 卷（三层结构的上面两层） ─────────────────────────────
+
+/// 全书总纲：一本书一份，没写过时是 null。
+final bookPlanProvider = StreamProvider.family<BookPlan?, int>((ref, pid) {
+  return ref.watch(databaseProvider).watchBookPlan(pid);
+});
+
+/// 卷卡片：卷设定 + 底下章节的计数/字数/章序区间。
+final volumeCardsProvider =
+    StreamProvider.family<List<VolumeCard>, int>((ref, pid) {
+  return ref.watch(databaseProvider).watchVolumeCards(pid);
 });
 
 // ───────────────────────────── 新增：AI 审校 / 抽取候选 / 文风 / 检索 ─────────────────────────────
 
-final reviewIssuesProvider = StreamProvider.family<List<ReviewIssue>, int>((ref, pid) {
+final reviewIssuesProvider =
+    StreamProvider.family<List<ReviewIssue>, int>((ref, pid) {
   return ref.watch(databaseProvider).watchReviewIssues(pid);
 });
 
@@ -149,7 +187,8 @@ final pendingCandidatesProvider =
   return ref.watch(databaseProvider).watchPendingCandidates(pid);
 });
 
-final pendingCandidateCountProvider = FutureProvider.family<int, int>((ref, pid) async {
+final pendingCandidateCountProvider =
+    FutureProvider.family<int, int>((ref, pid) async {
   ref.watch(pendingCandidatesProvider(pid));
   return ref.watch(databaseProvider).pendingCandidateCount(pid);
 });
@@ -168,9 +207,12 @@ final ftsAvailableProvider = FutureProvider<bool>((ref) async {
 
 /// 段落级检索（FTS5 可用时走 trigram 索引，否则退化成 LIKE）。
 final paragraphSearchProvider =
-    FutureProvider.family<List<ParagraphHit>, ParagraphQuery>((ref, query) async {
+    FutureProvider.family<List<ParagraphHit>, ParagraphQuery>(
+        (ref, query) async {
   if (query.text.trim().isEmpty) return const [];
-  return ref.watch(databaseProvider).searchParagraphs(query.projectId, query.text);
+  return ref
+      .watch(databaseProvider)
+      .searchParagraphs(query.projectId, query.text);
 });
 
 /// 段落检索的查询参数（riverpod family 需要值相等，用 record 包一层）。
@@ -185,6 +227,9 @@ final lintProvider = FutureProvider.family<LintReport, int>((ref, pid) async {
   final reviewIssues = await ref.watch(reviewIssuesProvider(pid).future);
   final events = await ref.watch(eventsProvider(pid).future);
   final facts = await ref.watch(factsProvider(pid).future);
+  final outlines = await ref.watch(outlineCardsProvider(pid).future);
+  await ref.watch(volumeCardsProvider(pid).future);
+  final volumes = await ref.watch(databaseProvider).volumesOf(pid);
   final style = await ref.watch(styleProvider(pid).future);
   return LintEngine.analyse(
     chapters: chapters,
@@ -195,6 +240,8 @@ final lintProvider = FutureProvider.family<LintReport, int>((ref, pid) async {
     reviewIssues: reviewIssues,
     events: events,
     facts: facts,
+    outlines: outlines,
+    volumes: volumes,
     style: style,
   );
 });
@@ -263,8 +310,8 @@ class AiConfigState {
   final bool enabled;
   final LlmConfig config;
 
-  AiConfigState copyWith({bool? enabled, LlmConfig? config}) =>
-      AiConfigState(enabled: enabled ?? this.enabled, config: config ?? this.config);
+  AiConfigState copyWith({bool? enabled, LlmConfig? config}) => AiConfigState(
+      enabled: enabled ?? this.enabled, config: config ?? this.config);
 }
 
 class AiConfigNotifier extends AsyncNotifier<AiConfigState> {
@@ -292,10 +339,12 @@ class AiConfigNotifier extends AsyncNotifier<AiConfigState> {
   }
 
   /// 把「模型 → 协议族/地址」补到一份临时配置上（测试连接时用）。
-  Future<LlmConfig> resolve(LlmConfig config) => ref.read(aiStoreProvider).resolve(config);
+  Future<LlmConfig> resolve(LlmConfig config) =>
+      ref.read(aiStoreProvider).resolve(config);
 }
 
-final aiConfigProvider = AsyncNotifierProvider<AiConfigNotifier, AiConfigState>(AiConfigNotifier.new);
+final aiConfigProvider = AsyncNotifierProvider<AiConfigNotifier, AiConfigState>(
+    AiConfigNotifier.new);
 
 class ThemeModeNotifier extends AsyncNotifier<ThemeMode> {
   static const _key = 'ui.themeMode';
@@ -311,13 +360,22 @@ class ThemeModeNotifier extends AsyncNotifier<ThemeMode> {
   }
 
   Future<void> set(ThemeMode mode) async {
-    await ref.read(databaseProvider).setSetting(_key, switch (mode) {
-      ThemeMode.light => 'light',
-      ThemeMode.dark => 'dark',
-      ThemeMode.system => 'system',
-    });
+    await ref.read(databaseProvider).setSetting(
+        _key,
+        switch (mode) {
+          ThemeMode.light => 'light',
+          ThemeMode.dark => 'dark',
+          ThemeMode.system => 'system',
+        });
     state = AsyncData(mode);
   }
 }
 
-final themeModeProvider = AsyncNotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);
+final themeModeProvider =
+    AsyncNotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);
+
+/// 崩溃恢复用的写作日志（存在数据库同目录下的 `drafts/` 里）。
+final draftJournalProvider = FutureProvider<DraftJournal>((ref) async {
+  final support = await BackupService.defaultSupportDirectory();
+  return DraftJournal(Directory(p.join(support.path, 'drafts')));
+});

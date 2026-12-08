@@ -1,8 +1,9 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../../data/db/app_database.dart';
 import '../../domain/taxonomy.dart';
 import '../../domain/text/entity_matcher.dart';
+import '../../domain/text/smart_typing.dart';
 
 /// 正文高亮控制器：把实体别名染成类型色，同时支持中文输入法组字区间。
 class EntityHighlightController extends TextEditingController {
@@ -15,6 +16,15 @@ class EntityHighlightController extends TextEditingController {
   EntityMatcher matcher;
   Map<int, Entity> entityById;
   bool _dark;
+
+  /// 专注模式下给「光标所在段落」铺一层很淡的底色，帮作者盯住当前这一行。
+  bool highlightParagraph = false;
+
+  void setParagraphHighlight(bool enabled) {
+    if (highlightParagraph == enabled) return;
+    highlightParagraph = enabled;
+    notifyListeners();
+  }
 
   String? _cacheText;
   List<MentionSpan> _cacheSpans = const [];
@@ -60,10 +70,19 @@ class EntityHighlightController extends TextEditingController {
         ? value.composing
         : null;
 
+    // 专注模式：光标所在段落淡淡铺底，视线不用来回找。
+    final paragraph = (highlightParagraph && value.selection.isCollapsed && raw.isNotEmpty)
+        ? paragraphBoundsAt(raw, value.selection.baseOffset.clamp(0, raw.length))
+        : null;
+
     final cuts = <int>{0, raw.length};
     for (final span in mentionSpans) {
       cuts.add(span.start);
       cuts.add(span.end);
+    }
+    if (paragraph != null) {
+      cuts.add(paragraph.start);
+      cuts.add(paragraph.end);
     }
     if (composing != null) {
       cuts.add(composing.start.clamp(0, raw.length));
@@ -100,6 +119,13 @@ class EntityHighlightController extends TextEditingController {
       if (inComposing) {
         segmentStyle = (segmentStyle ?? const TextStyle())
             .copyWith(decoration: TextDecoration.underline, decorationColor: null);
+      }
+
+      if (paragraph != null && start >= paragraph.start && end <= paragraph.end) {
+        segmentStyle = (segmentStyle ?? const TextStyle()).copyWith(
+          backgroundColor: segmentStyle?.backgroundColor ??
+              (_dark ? const Color(0x14FFFFFF) : const Color(0x0A000000)),
+        );
       }
 
       children.add(TextSpan(text: raw.substring(start, end), style: segmentStyle));

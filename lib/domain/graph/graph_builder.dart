@@ -1,12 +1,22 @@
 import '../../data/db/app_database.dart';
 import 'force_layout.dart';
 
-/// 图谱节点的视觉半径：连接越多越大，但收得比较紧，免得挤掉标签。
-double graphNodeRadius(int degree) => 12 + (degree == 0 ? 0 : (degree * 1.8).clamp(0, 11));
+/// 图谱节点的视觉半径。
+///
+/// 三档信息压进一个半径里：重要度（14–22）、关系度（最多 +6）、上下限收口
+/// （14–28）。比单纯按度数长更重要——主角不该因为还没建多少关系就比配角小。
+double graphNodeRadius(int degree, {int importance = 3}) {
+  final base = 14 + 2.6 * ((importance - 1).clamp(0, 3));
+  final bonus = (degree * 0.8).clamp(0, 6);
+  return (base + bonus).clamp(14.0, 28.0);
+}
 
 /// 把实体和关系摊成一张可供力导向与绘制使用的场景。
 class GraphScene {
-  GraphScene({required this.layout, required this.edgeRelations, required this.entityById});
+  GraphScene(
+      {required this.layout,
+      required this.edgeRelations,
+      required this.entityById});
 
   final ForceLayout layout;
 
@@ -14,7 +24,8 @@ class GraphScene {
   final List<Relation> edgeRelations;
   final Map<int, Entity> entityById;
 
-  List<String> get edgeKinds => [for (final relation in edgeRelations) relation.kind];
+  List<String> get edgeKinds =>
+      [for (final relation in edgeRelations) relation.kind];
 }
 
 GraphScene buildGraphScene(List<Entity> entities, List<Relation> relations) {
@@ -31,7 +42,7 @@ GraphScene buildGraphScene(List<Entity> entities, List<Relation> relations) {
     indexOf[entity.id] = nodes.length;
     nodes.add(ForceNode(
       id: entity.id,
-      radius: graphNodeRadius(d),
+      radius: graphNodeRadius(d, importance: entity.importance),
       mass: 1 + d * 0.12,
     ));
   }

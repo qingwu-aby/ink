@@ -144,6 +144,36 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
             ),
           ),
         ],
+        const SizedBox(height: 18),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: context.sunken,
+            borderRadius: BorderRadius.circular(Radii.sm),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('只想搬人物、关系和世界观？', style: context.texts.titleSmall),
+              const SizedBox(height: 4),
+              Text(
+                '用「导入设定」：文档里的人物 / 地点 / 势力 / 设定条目与关系会直接进知识库，'
+                '世界观写进总纲，不会新建任何章节。',
+                style: context.texts.bodySmall?.copyWith(height: 1.6),
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () =>
+                      context.push('/p/${widget.projectId}/import-lore'),
+                  icon: const Icon(Icons.account_tree_outlined, size: 16),
+                  label: const Text('去导入设定'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -203,7 +233,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                       SizedBox(
                         width: 22,
                         child:
-                            Text('${index}', style: context.texts.labelMedium),
+                            Text('$index', style: context.texts.labelMedium),
                       ),
                       Expanded(
                         child: Column(

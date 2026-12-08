@@ -1,4 +1,4 @@
-﻿import '../../data/db/app_database.dart';
+import '../../data/db/app_database.dart';
 import '../style/style_checker.dart';
 import '../taxonomy.dart';
 
@@ -70,6 +70,8 @@ class LintEngine {
     List<ReviewIssue> reviewIssues = const [],
     List<StoryEvent> events = const [],
     List<EntityFact> facts = const [],
+    List<ChapterOutlineCard> outlines = const [],
+    List<Volume> volumes = const [],
     StyleReport? style,
   }) {
     final findings = <LintFinding>[];
@@ -305,6 +307,92 @@ class LintEngine {
           title: '文风：几乎没有对话',
           detail: '全文对话占比低于 5%，读起来容易像设定说明而非场景。',
         ));
+      }
+    }
+
+    // R13-R16 章纲：写了正文却没章纲、章纲缺钩子、超出字数预算
+    for (final card in outlines) {
+      final label = card.title.trim().isEmpty ? '第 ${card.index} 章' : card.title.trim();
+      if (!card.hasContent && card.wordCount > 300) {
+        findings.add(LintFinding(
+          rule: 'R13',
+          level: LintLevel.hint,
+          title: '$label 写了 ${card.wordCount} 字却没有章纲',
+          detail: '这一章已经有正文，但没写目标/冲突/钩子。补一条章纲，后面对照时更清楚有没有跑偏。',
+          chapterIndex: card.index,
+        ));
+        continue;
+      }
+      if (card.hasContent && !card.hasHook) {
+        findings.add(LintFinding(
+          rule: 'R14',
+          level: LintLevel.hint,
+          title: '$label 的章纲没有章末钩子',
+          detail: '章末钩子决定读者会不会点下一章。哪怕一句话，也比空着强。',
+          chapterIndex: card.index,
+        ));
+      }
+      if (card.wordBudget > 0 && card.wordCount > card.wordBudget * 1.4) {
+        findings.add(LintFinding(
+          rule: 'R15',
+          level: LintLevel.warning,
+          title: '$label 超出字数预算',
+          detail: '预算 ${card.wordBudget} 字，已写 ${card.wordCount} 字（'
+              '${(card.wordCount / card.wordBudget * 100).round()}%）。'
+              '要么拆章，要么调预算。',
+          chapterIndex: card.index,
+        ));
+      } else if (card.wordBudget > 0 &&
+          card.status == 'done' &&
+          card.wordCount > 0 &&
+          card.wordCount < card.wordBudget * 0.5) {
+        findings.add(LintFinding(
+          rule: 'R16',
+          level: LintLevel.hint,
+          title: '$label 标为完成但只有 ${card.wordCount} 字',
+          detail: '预算 ${card.wordBudget} 字。如果是有意写短章可以忽略，否则检查是不是漏写了场景。',
+          chapterIndex: card.index,
+        ));
+      }
+    }
+
+    // R17-R18 总纲 / 卷：章节没归卷、卷没目标或没章
+    //
+    // 只在「已经建了卷」时才报 R17 —— 不用卷的人不该被提醒分卷。
+    if (volumes.isNotEmpty) {
+      final unassigned = chapters.where((c) => c.volumeId == null).length;
+      if (unassigned > 0) {
+        findings.add(LintFinding(
+          rule: 'R17',
+          level: LintLevel.hint,
+          title: '还有 $unassigned 章没有归卷',
+          detail: '总纲里的卷负责给整本书分块。把剩下的章节归进卷，卷进度和卷概要才算得准。',
+        ));
+      }
+      final chapterCountByVolume = <int, int>{};
+      for (final chapter in chapters) {
+        final volumeId = chapter.volumeId;
+        if (volumeId == null) continue;
+        chapterCountByVolume[volumeId] = (chapterCountByVolume[volumeId] ?? 0) + 1;
+      }
+      for (final volume in volumes) {
+        final label = volume.title.trim().isEmpty ? '第 ${volume.index} 卷' : volume.title.trim();
+        if (volume.goal.trim().isEmpty) {
+          findings.add(LintFinding(
+            rule: 'R18',
+            level: LintLevel.hint,
+            title: '$label 没有写卷目标',
+            detail: '卷目标回答「这一卷结束时主角到哪了」。空着的卷写起来容易迷路。',
+          ));
+        }
+        if ((chapterCountByVolume[volume.id] ?? 0) == 0) {
+          findings.add(LintFinding(
+            rule: 'R18',
+            level: LintLevel.hint,
+            title: '$label 里还没有章节',
+            detail: '卷建好了但没挂章。要么把章节归进来，要么这卷暂时还不需要。',
+          ));
+        }
       }
     }
 

@@ -69,6 +69,11 @@ Future<LibraryBundle> exportLibrary(
     final relations = await db.relationsOf(project.id);
     final chapters = await db.chaptersOf(project.id);
     final foreshadows = await db.foreshadowsOf(project.id);
+    final volumes = await db.volumesOf(project.id);
+    final bookPlan = await db.bookPlanOf(project.id);
+
+    // 卷的本地 id 只在当前设备有效，同步时换成「卷序」
+    final volumeIndexById = {for (final volume in volumes) volume.id: volume.index};
     final byId = {for (final entity in entities) entity.id: entity};
 
     // 审校结果按章分组，避免每章再查一次全表
@@ -78,15 +83,34 @@ Future<LibraryBundle> exportLibrary(
     }
 
     final chapterBundles = <ChapterBundle>[];
+    final outlinesByChapter = <int, ChapterOutline>{};
+    for (final outline in await db.outlinesOf(project.id)) {
+      outlinesByChapter[outline.chapterId] = outline;
+    }
     for (final chapter in chapters) {
       final scenes = await db.scenesOfChapter(chapter.id);
       final versions = await db.versionsOf(chapter.id);
+      final outline = outlinesByChapter[chapter.id];
       chapterBundles.add(ChapterBundle(
         index: chapter.index,
         title: chapter.title,
         body: chapter.body,
         status: chapter.status,
         note: chapter.note,
+        volume: chapter.volumeId == null ? null : volumeIndexById[chapter.volumeId],
+        outline: outline == null
+            ? null
+            : OutlineBundle(
+                goal: outline.goal,
+                conflict: outline.conflict,
+                hook: outline.hook,
+                payoff: outline.payoff,
+                pov: outline.pov,
+                wordBudget: outline.wordBudget,
+                summary: outline.summary,
+                note: outline.note,
+                source: outline.source,
+              ),
         scenes: [
           for (final scene in scenes)
             SceneBundle(
@@ -220,6 +244,21 @@ Future<LibraryBundle> exportLibrary(
         ))
           DailyWordBundle(day: row.day, words: row.words),
       ],
+      volumes: [
+        for (final volume in volumes)
+          VolumeBundle(
+            index: volume.index,
+            title: volume.title,
+            goal: volume.goal,
+            summary: volume.summary,
+            status: volume.status,
+            wordBudget: volume.wordBudget,
+            expectedChaptersMin: volume.expectedChaptersMin,
+            expectedChaptersMax: volume.expectedChaptersMax,
+            realmSpan: volume.realmSpan,
+          ),
+      ],
+      bookPlan: _planBundle(bookPlan),
     ));
   }
 
@@ -229,6 +268,22 @@ Future<LibraryBundle> exportLibrary(
     deviceId: deviceId,
     exportedAt: stamp.toUtc(),
   );
+}
+
+/// 总纲全空时不落盘：老版本快照里没有这个键，导回来也不该冒出一个空总纲。
+BookPlanBundle? _planBundle(BookPlan? plan) {
+  if (plan == null) return null;
+  final bundle = BookPlanBundle(
+    logline: plan.logline,
+    theme: plan.theme,
+    premise: plan.premise,
+    mainArc: plan.mainArc,
+    ending: plan.ending,
+    tone: plan.tone,
+    notes: plan.notes,
+    source: plan.source,
+  );
+  return bundle.isEmpty ? null : bundle;
 }
 
 /// 把远端快照并入本地：新项目直接建，旧项目按 updatedAt 比谁新。
@@ -395,6 +450,44 @@ Future<void> _overwriteProject(AppDatabase db, int projectId, ProjectBundle bund
 
 Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle) async {
   final stamp = bundle.updatedAt;
+
+  // 卷先落地：章要靠「卷序」找到自己的卷，所以下面用 index → 本地 id 的映射
+  final volumeIndexToId = <int, int>{};
+  await (db.delete(db.volumes)..where((t) => t.projectId.equals(projectId))).go();
+  for (final volume in bundle.volumes) {
+    if (volume.index <= 0) continue;
+    final id = await db.into(db.volumes).insert(
+          VolumesCompanion.insert(
+            projectId: projectId,
+            index: volume.index,
+            title: Value(volume.title),
+            goal: Value(volume.goal),
+            summary: Value(volume.summary),
+            status: Value(volume.status),
+            wordBudget: Value(volume.wordBudget),
+            expectedChaptersMin: Value(volume.expectedChaptersMin),
+            expectedChaptersMax: Value(volume.expectedChaptersMax),
+            realmSpan: Value(volume.realmSpan),
+            updatedAt: Value(stamp),
+          ),
+        );
+    volumeIndexToId[volume.index] = id;
+  }
+  final plan = bundle.bookPlan;
+  if (plan != null && !plan.isEmpty) {
+    await db.saveBookPlan(
+      projectId: projectId,
+      logline: plan.logline,
+      theme: plan.theme,
+      premise: plan.premise,
+      mainArc: plan.mainArc,
+      ending: plan.ending,
+      tone: plan.tone,
+      notes: plan.notes,
+      source: 'sync',
+    );
+  }
+
   final nameToId = <String, int>{};
   for (final entity in bundle.entities) {
     final name = entity.name.trim();
@@ -482,6 +575,7 @@ Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle)
             status: Value(chapter.status),
             wordCount: Value(countWords(chapter.body)),
             note: Value(chapter.note),
+            volumeId: Value(volumeIndexToId[chapter.volume]),
             updatedAt: Value(stamp),
           ),
         );
@@ -538,6 +632,25 @@ Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle)
               status: Value(issue.status),
               fingerprint: Value(issue.fingerprint),
               createdAt: Value(issue.createdAt ?? stamp),
+              updatedAt: Value(stamp),
+            ),
+          );
+    }
+    final outline = chapter.outline;
+    if (outline != null && !outline.isEmpty) {
+      await db.into(db.chapterOutlines).insert(
+            ChapterOutlinesCompanion.insert(
+              projectId: projectId,
+              chapterId: chapterId,
+              goal: Value(outline.goal),
+              conflict: Value(outline.conflict),
+              hook: Value(outline.hook),
+              payoff: Value(outline.payoff),
+              pov: Value(outline.pov),
+              wordBudget: Value(outline.wordBudget),
+              summary: Value(outline.summary),
+              note: Value(outline.note),
+              source: Value(outline.source),
               updatedAt: Value(stamp),
             ),
           );

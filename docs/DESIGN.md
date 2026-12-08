@@ -306,3 +306,80 @@ Projects.dailyGoal  Chapters.tags(json)  Chapters.note
 `ReviewIssue` 按 `(chapterId, title)` 视为同一条，`fixed/ignored` 状态较新者胜；其余新表按 `updatedAt` LWW。
 
 
+
+## 十八、附录 C：章纲（schema v8 / 同步格式 v3）
+
+```
+-- 新增（一章一行，chapterId 唯一，随 Chapters 级联删除）
+ChapterOutline   id, projectId, chapterId(unique), goal, conflict, hook, payoff,
+                 pov, wordBudget(int), summary, note, source(manual/import/digest),
+                 createdAt, updatedAt
+```
+
+- 表意：`goal/conflict/hook` 是最小可写三件套（这章要完成什么、卡在哪、拿什么勾住读者），
+  `payoff` 记爽点、`pov` 记视角、`wordBudget` 是这一章的字数预算，`summary` 是一行概要，
+  `note` 放私货；`source` 让「手写 / 导入 / 自动回填」的来源可追溯。
+- 只补空白的两个批量操作（`backfillSummaries` / `distributeWordBudget`）都不覆盖手写内容。
+- 派生视图：`ChapterOutlineCard`（章节 LEFT JOIN 章纲，带 `wordCount` 与 `status`，供列表、体检和编辑器直接读），
+  由 `outlineCardsOf()` / `watchOutlineCards()` 提供，不建表。
+- 同步格式 **v3**：`ChapterBundle` 多一个可选 `outline` 对象（空项不落盘）。v3 客户端读 v2 快照时章纲按空处理；
+  旧客户端读 v3 会忽略这个字段（正文与图谱不受影响）。
+- 解析与导入链路：`OutlineParser`（Markdown / 表格 / 中文章节头，纯 Dart）→
+  `DocxText`（docx 直接解 `word/document.xml`，段落 + 表格 + 标题级别）→
+  `planOutlineImport`（先按章号、再按章名对齐）→ `applyOutlineImport`（可选自动建章、可选覆盖）。
+
+## 十九、附录 D：总纲与分卷（schema v9 / 同步格式 v4）
+
+```
+-- 新增
+BookPlan   id, projectId(unique), logline, theme, premise, mainArc, ending, tone,
+           notes, source(manual/sync), updatedAt          -- 一本书一行
+Volume     id, projectId, index, title, goal, summary,
+           status(planned/writing/done), wordBudget(int), updatedAt
+           UNIQUE(project_id, index)
+
+-- Chapters 补列
+volume_id  INTEGER REFERENCES volumes(id) ON DELETE SET NULL   -- 老章默认 NULL = 未分卷
+```
+
+- 三层关系的唯一事实源：`chapters.volume_id`（章属于哪一卷）、`volumes.index`（卷序）。
+  「这本书有几卷、每卷写到哪、总纲是什么」都是查询算出来的，不存冗余计数。
+- 删卷：先把卷里的章 `volume_id = NULL` 再删卷（正文一章都不能丢）；换卷序：
+  先整批写负数占位、再落回 1..n，避开 `(project_id, index)` 唯一键。
+- 派生视图：`VolumeCard`（卷 LEFT JOIN 章节，带章数 / 已写字数 / 章序区间）由
+  `volumeCardsOf()` / `watchVolumeCards()` 提供，不建表。
+- 自下而上回填：`backfillSummaries`（章：正文 → 章概要）、`backfillVolumeSummaries`
+  （卷：本卷章纲概要 → 卷概要，默认只补空）、`BookDigest.draft`（总纲：字段 + 卷 + 章纲
+  + 主要人物 + 开放伏笔 → Markdown 草稿，纯本地拼装、不调模型）。
+- 同步格式 **v4**：`ProjectBundle` 多 `volumes`（按卷序）与 `bookPlan`（空总纲不落盘），
+  `ChapterBundle` 多可选 `volume`（卷序；未归卷不写）。导入先重建卷、再按卷序把章挂回去；
+  v4 读 v3 快照按「没有卷」处理。
+- 体检：R17 章没归卷（只在已建卷时报，不用卷的人不该被提醒）、R18 卷没目标或卷下没有章。
+
+## 二十、附录 E：导入设定（无新表）
+
+```
+输入：txt / md / docx / 粘贴文本          -- 不是稿子，是资料
+  ↓
+LoreParser.parse(text) → LoreDocument
+    entries:   [LoreEntry(name, kind, summary, aliases, section)]
+    relations: [LoreEntryRelation(from, to, kind, note)]
+    worldview: String                      -- 世界观小节的散文（保留 ## 小标题）
+  ↓（可选）LlmClient.extract(text, knownNames) → 补条目与关系，世界观仍用本地的
+  ↓ 预览：逐条勾选 / 改实体类型 / 编辑世界观
+importLore(db, projectId, entries, relations, worldview)
+    → entities / relations / book_plans（premise 或 notes）
+```
+
+- 为什么不做成「导入时多一个选项」：分章器的职责是切章，设定文档没有章；硬塞进同一屏会让
+  「切几章」和「抽几个实体」两种预览互相打架。独立页面各走各的确认流程，代码也更薄。
+- 落库只碰三处：`entities`（建或补空概要 / 别名）、`relations`（两端都得能对上，否则跳过）、
+  `book_plans`（premise 空则写、否则追加到 notes）。**不写 `chapters`、`mentions`、`scenes`**，
+  所以不会污染出场热力、R6/R7 这类基于提及的规则。
+- 幂等：实体按「名字 + 别名」建 map 去重；关系按 `(fromId, toId, kind)` 去重，
+  同一份文档重复导入只会补别名 / 空概要，不会长副本。
+- 世界观与总纲的关系：总纲是「这一本书要写什么」，世界观是「这个世界是什么样」。
+  不给核心前提留空的两副本，所以 premise 空着才占位，否则追加到备注并带 `## 世界观（导入）` 标记，
+  作者可以把这段整体剪切到正式的大纲文档里。
+- 同步 / 备份无需改动：设定导入落的就是 `entities / relations / book_plans` 三张老表，
+  快照 v4 本来就会带上它们。
