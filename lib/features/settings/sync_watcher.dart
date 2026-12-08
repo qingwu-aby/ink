@@ -45,8 +45,7 @@ class _SyncWatcherState extends ConsumerState<SyncWatcher>
     if (_running) return;
     _running = true;
     try {
-      final repo = ref.read(repositoryProvider);
-      final store = repo.syncSettingsStore();
+      final store = ref.read(maintenanceRepositoryProvider).syncSettingsStore();
 
       if (!await store.autoDaily()) return;
       final settings = await store.load();
@@ -65,7 +64,8 @@ class _SyncWatcherState extends ConsumerState<SyncWatcher>
       }
 
       await store.markAttempt(now);
-      final outcome = await repo.runSyncWith(store);
+      final outcome =
+          await ref.read(maintenanceRepositoryProvider).runSyncWith(store);
       await store.markAutoError(null);
 
       if (outcome.created.isNotEmpty || outcome.updated.isNotEmpty) {
@@ -77,7 +77,7 @@ class _SyncWatcherState extends ConsumerState<SyncWatcher>
       // 自动同步失败不打扰写作，只把原因记下来，用户去同步页能看到
       try {
         await ref
-            .read(repositoryProvider)
+            .read(maintenanceRepositoryProvider)
             .syncSettingsStore()
             .markAutoError('$error');
       } catch (_) {

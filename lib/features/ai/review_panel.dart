@@ -232,7 +232,9 @@ class _ReviewPanelState extends ConsumerState<ReviewPanel> {
 
   Future<void> _setStatus(ReviewIssue issue, String status) async {
     try {
-      await ref.read(repositoryProvider).setReviewIssueStatus(issue.id, status);
+      await ref
+          .read(reviewRepositoryProvider)
+          .setReviewIssueStatus(issue.id, status);
       if (!mounted) return;
       final message = switch (status) {
         'fixed' => '已标记为已修',

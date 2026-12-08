@@ -32,7 +32,7 @@ Future<void> _editTags(
     builder: (context) => _TagEditorDialog(initial: parseTagText(entity.tags)),
   );
   if (tags == null) return;
-  await ref.read(repositoryProvider).updateEntity(
+  await ref.read(entitiesRepositoryProvider).updateEntity(
         entity.copyWith(tags: encodeTagText(tags)),
       );
   if (!context.mounted) return;

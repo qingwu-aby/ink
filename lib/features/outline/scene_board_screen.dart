@@ -476,7 +476,7 @@ class _SceneBoardScreenState extends ConsumerState<SceneBoardScreen> {
   Future<void> _cycleStatus(Scene scene) async {
     final next = nextSceneStatus(scene.status);
     await ref
-        .read(repositoryProvider)
+        .read(plotRepositoryProvider)
         .updateScene(scene.copyWith(status: next));
   }
 
@@ -496,7 +496,7 @@ class _SceneBoardScreenState extends ConsumerState<SceneBoardScreen> {
     final moved = ordered.removeAt(oldIndex);
     ordered.insert(target, moved);
     await ref
-        .read(repositoryProvider)
+        .read(plotRepositoryProvider)
         .reorderScenes(chapterId, [for (final scene in ordered) scene.id]);
   }
 }
@@ -870,42 +870,45 @@ class _SceneEditorSheetState extends ConsumerState<_SceneEditorSheet> {
   }
 
   Future<void> _save() async {
-    final db = ref.read(repositoryProvider);
     final scene = widget.scene;
     setState(() => _saving = true);
     try {
       if (scene == null) {
-        final id = await db.createScene(
-          projectId: widget.projectId,
-          chapterId: widget.chapterId,
-          title: _title.text.trim(),
-          goal: _goal.text.trim(),
-          conflict: _conflict.text.trim(),
-          outcome: _outcome.text.trim(),
-          pov: _pov.text.trim(),
-          note: _note.text.trim(),
-        );
+        final id = await ref.read(plotRepositoryProvider).createScene(
+              projectId: widget.projectId,
+              chapterId: widget.chapterId,
+              title: _title.text.trim(),
+              goal: _goal.text.trim(),
+              conflict: _conflict.text.trim(),
+              outcome: _outcome.text.trim(),
+              pov: _pov.text.trim(),
+              note: _note.text.trim(),
+            );
         // createScene 不接 status（默认 planned），想直接标成「已覆盖/定稿」
         // 就回读这一行再 update，避免为一个小需求改 DAO 签名。
         if (_status != 'planned') {
-          final rows = await db.scenesOfChapter(widget.chapterId);
+          final rows = await ref
+              .read(plotRepositoryProvider)
+              .scenesOfChapter(widget.chapterId);
           for (final row in rows) {
             if (row.id == id) {
-              await db.updateScene(row.copyWith(status: _status));
+              await ref
+                  .read(plotRepositoryProvider)
+                  .updateScene(row.copyWith(status: _status));
               break;
             }
           }
         }
       } else {
-        await db.updateScene(scene.copyWith(
-          title: _title.text.trim(),
-          goal: _goal.text.trim(),
-          conflict: _conflict.text.trim(),
-          outcome: _outcome.text.trim(),
-          pov: _pov.text.trim(),
-          note: _note.text.trim(),
-          status: _status,
-        ));
+        await ref.read(plotRepositoryProvider).updateScene(scene.copyWith(
+              title: _title.text.trim(),
+              goal: _goal.text.trim(),
+              conflict: _conflict.text.trim(),
+              outcome: _outcome.text.trim(),
+              pov: _pov.text.trim(),
+              note: _note.text.trim(),
+              status: _status,
+            ));
       }
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -924,7 +927,7 @@ class _SceneEditorSheetState extends ConsumerState<_SceneEditorSheet> {
           '「${scene.title.trim().isEmpty ? '未命名场景' : scene.title}」会从卡板上移除，正文不受影响。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(repositoryProvider).deleteScene(scene.id);
+    await ref.read(plotRepositoryProvider).deleteScene(scene.id);
     if (mounted) Navigator.of(context).pop();
   }
 }

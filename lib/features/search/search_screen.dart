@@ -84,17 +84,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     });
 
     try {
-      final db = ref.read(repositoryProvider);
       final List<ParagraphHit> hits;
       if (query.isEmpty || tooShort) {
         hits = const [];
       } else if (entityFilter != null) {
         // 「只看某人」要带实体过滤，走 DAO；普通检索走 provider 复用缓存。
-        hits = await db.searchParagraphs(
-          widget.projectId,
-          query,
-          entityId: entityFilter,
-        );
+        hits = await ref.read(chaptersRepositoryProvider).searchParagraphs(
+              widget.projectId,
+              query,
+              entityId: entityFilter,
+            );
       } else {
         hits = await ref.read(
           paragraphSearchProvider((projectId: widget.projectId, text: query))
@@ -103,15 +102,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       }
       final entities = query.isEmpty
           ? const <Entity>[]
-          : await db.searchEntities(widget.projectId, query);
+          : await ref
+              .read(entitiesRepositoryProvider)
+              .searchEntities(widget.projectId, query);
 
       // 线索要按段算，一次算完；不要在每帧 build 里重算
       Map<int, ParagraphClue> clues = const {};
       if (hits.isNotEmpty) {
-        final mentions = await db.allMentions(widget.projectId);
-        final relations = await db.relationsOf(widget.projectId);
+        final mentions = await ref
+            .read(chaptersRepositoryProvider)
+            .allMentions(widget.projectId);
+        final relations = await ref
+            .read(entitiesRepositoryProvider)
+            .relationsOf(widget.projectId);
         final byId = {
-          for (final entity in await db.entitiesOf(widget.projectId))
+          for (final entity in await ref
+              .read(entitiesRepositoryProvider)
+              .entitiesOf(widget.projectId))
             entity.id: entity
         };
         clues = buildParagraphClues(

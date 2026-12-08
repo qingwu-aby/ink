@@ -15,7 +15,7 @@ import 'app/settings/sync_settings.dart';
 import '../domain/text/draft_journal.dart';
 import '../domain/text/entity_matcher.dart';
 
-import 'app/repository.dart';
+import 'app/repositories.dart';
 
 /// 由 main() 覆盖为真实实例，避免重复打开数据库。
 final databaseProvider = Provider<AppDatabase>((ref) {
@@ -24,8 +24,56 @@ final databaseProvider = Provider<AppDatabase>((ref) {
   return db;
 });
 
-final repositoryProvider = Provider<WorkspaceRepository>((ref) {
-  return WorkspaceRepository(ref.watch(databaseProvider));
+final projectsRepositoryProvider = Provider<ProjectsRepository>((ref) {
+  return ProjectsRepository(ref.watch(databaseProvider));
+});
+
+final settingsRepositoryProvider = Provider<SettingsRepository>((ref) {
+  return SettingsRepository(ref.watch(databaseProvider));
+});
+
+final volumesRepositoryProvider = Provider<VolumesRepository>((ref) {
+  return VolumesRepository(ref.watch(databaseProvider));
+});
+
+final chaptersRepositoryProvider = Provider<ChaptersRepository>((ref) {
+  return ChaptersRepository(ref.watch(databaseProvider));
+});
+
+final outlineRepositoryProvider = Provider<OutlineRepository>((ref) {
+  return OutlineRepository(ref.watch(databaseProvider));
+});
+
+final entitiesRepositoryProvider = Provider<EntitiesRepository>((ref) {
+  return EntitiesRepository(ref.watch(databaseProvider));
+});
+
+final plotRepositoryProvider = Provider<PlotRepository>((ref) {
+  return PlotRepository(ref.watch(databaseProvider));
+});
+
+final foreshadowRepositoryProvider = Provider<ForeshadowRepository>((ref) {
+  return ForeshadowRepository(ref.watch(databaseProvider));
+});
+
+final eventsRepositoryProvider = Provider<EventsRepository>((ref) {
+  return EventsRepository(ref.watch(databaseProvider));
+});
+
+final reviewRepositoryProvider = Provider<ReviewRepository>((ref) {
+  return ReviewRepository(ref.watch(databaseProvider));
+});
+
+final statsRepositoryProvider = Provider<StatsRepository>((ref) {
+  return StatsRepository(ref.watch(databaseProvider));
+});
+
+final importRepositoryProvider = Provider<ImportRepository>((ref) {
+  return ImportRepository(ref.watch(databaseProvider));
+});
+
+final maintenanceRepositoryProvider = Provider<MaintenanceRepository>((ref) {
+  return MaintenanceRepository(ref.watch(databaseProvider));
 });
 
 final projectsProvider = StreamProvider<List<Project>>((ref) {

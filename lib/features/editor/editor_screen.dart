@@ -10,7 +10,6 @@ import '../../core/utils/text_utils.dart';
 import '../../core/widgets/common.dart';
 import '../../app/models.dart';
 
-import '../../app/repository.dart';
 import '../../domain/llm/llm_client.dart';
 import '../../domain/taxonomy.dart';
 import '../../domain/text/draft_journal.dart';
@@ -66,7 +65,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   final _bodyScroll = ScrollController();
   Timer? _debounce;
   Chapter? _chapter;
-  WorkspaceRepository? _db;
   bool _focusMode = false;
 
   /// 打字机模式：光标始终停在视口偏上方（约 42% 处），不用低头追字。
@@ -127,11 +125,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   }
 
   Future<void> _boot() async {
-    final db = ref.read(repositoryProvider);
-    _db = db;
-    final chapter = await db.getChapter(widget.chapterId);
+    final chapter =
+        await ref.read(chaptersRepositoryProvider).getChapter(widget.chapterId);
     if (!mounted || chapter == null) return;
-    final entities = await db.entitiesOf(widget.projectId);
+    final entities =
+        await ref.read(entitiesRepositoryProvider).entitiesOf(widget.projectId);
     if (!mounted) return;
 
     _chapter = chapter;
@@ -499,18 +497,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     if (body == chapter.body) return;
 
     // 存这一瞬间的正文；保存过程中作者又打了字的话，等下一轮 debounce 存新的。
-    final db = ref.read(repositoryProvider);
     if (mounted) setState(() => _saving = true);
     try {
-      final entities = await db.entitiesOf(widget.projectId);
+      final entities = await ref
+          .read(entitiesRepositoryProvider)
+          .entitiesOf(widget.projectId);
       final spans = EntityMatcher(entities).scan(body);
       // 正文、提及、段落索引一个事务写完：失败时三者一起回滚，不会只存正文。
-      await db.saveChapterContent(
-        chapterId: chapter.id,
-        projectId: widget.projectId,
-        body: body,
-        mentions: spans,
-      );
+      await ref.read(chaptersRepositoryProvider).saveChapterContent(
+            chapterId: chapter.id,
+            projectId: widget.projectId,
+            body: body,
+            mentions: spans,
+          );
       await _recordAutoVersion(chapter, body);
       _chapter = chapter.copyWith(
         body: body,
@@ -560,20 +559,20 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     if (body.trim().isEmpty) return;
     // 留历史版本是锦上添花：失败也不能让正文保存报错。
     try {
-      final db = ref.read(repositoryProvider);
-      final versions = await db.versionsOf(chapter.id);
+      final versions =
+          await ref.read(chaptersRepositoryProvider).versionsOf(chapter.id);
       final latest = versions.isEmpty ? null : versions.first.createdAt;
       final now = DateTime.now();
       if (!shouldRecordAutoVersion(
           lastAt: latest ?? _lastAutoVersionAt, now: now)) {
         return;
       }
-      await db.recordChapterVersion(
-        chapterId: chapter.id,
-        projectId: widget.projectId,
-        body: body,
-        source: 'auto',
-      );
+      await ref.read(chaptersRepositoryProvider).recordChapterVersion(
+            chapterId: chapter.id,
+            projectId: widget.projectId,
+            body: body,
+            source: 'auto',
+          );
       _lastAutoVersionAt = now;
     } catch (_) {
       // 忽略
@@ -587,7 +586,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     if (chapter == null || controller == null) return;
     setState(() => _snapshotSaving = true);
     try {
-      await ref.read(repositoryProvider).recordChapterVersion(
+      await ref.read(chaptersRepositoryProvider).recordChapterVersion(
             chapterId: chapter.id,
             projectId: widget.projectId,
             body: controller.text,
@@ -617,22 +616,20 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     // 异步来不及等，所以同时写磁盘日志兜底（下次打开会提示恢复）。
     final chapter = _chapter;
     final controller = _body;
-    final db = _db;
     if (chapter != null &&
         controller != null &&
         controller.text != chapter.body) {
-      if (db != null) {
-        unawaited(
-          db
-              .saveChapterContent(
-                chapterId: chapter.id,
-                projectId: widget.projectId,
-                body: controller.text,
-                mentions: controller.spans,
-              )
-              .catchError((Object _) {}),
-        );
-      }
+      unawaited(
+        ref
+            .read(chaptersRepositoryProvider)
+            .saveChapterContent(
+              chapterId: chapter.id,
+              projectId: widget.projectId,
+              body: controller.text,
+              mentions: controller.spans,
+            )
+            .catchError((Object _) {}),
+      );
       // 数据库这次写是异步的、来不及等，磁盘日志留一份兜底
       final journal = _journal;
       if (journal != null) {
@@ -683,7 +680,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
           onChanged: (value) {
             if (_chapter != null) {
               ref
-                  .read(repositoryProvider)
+                  .read(chaptersRepositoryProvider)
                   .updateChapterMeta(_chapter!.id, title: value);
             }
           },
@@ -920,11 +917,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   Future<void> _onMenu(String value) async {
     final chapter = _chapter;
     if (chapter == null) return;
-    final db = ref.read(repositoryProvider);
 
     switch (value) {
       case 'outline':
-        final outline = await db.outlineOf(chapter.id);
+        final outline =
+            await ref.read(outlineRepositoryProvider).outlineOf(chapter.id);
         final card = ChapterOutlineCard(
           chapterId: chapter.id,
           index: chapter.index,
@@ -978,7 +975,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
           ),
         );
         if (picked != null) {
-          await db.updateChapterMeta(chapter.id, status: picked.key);
+          await ref
+              .read(chaptersRepositoryProvider)
+              .updateChapterMeta(chapter.id, status: picked.key);
           if (mounted)
             setState(() => _chapter = _chapter?.copyWith(status: picked.key));
         }
@@ -1004,7 +1003,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         // 对话框已关闭，局部输入控制器不再使用，显式释放。
         controller.dispose();
         if (result != null && result.isNotEmpty) {
-          await db.updateChapterMeta(chapter.id, title: result);
+          await ref
+              .read(chaptersRepositoryProvider)
+              .updateChapterMeta(chapter.id, title: result);
           if (mounted) setState(() => _title.text = result);
         }
         break;
@@ -1047,7 +1048,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
           ),
         );
         if (ok == true) {
-          await db.deleteChapter(chapter.id);
+          await ref.read(chaptersRepositoryProvider).deleteChapter(chapter.id);
           if (mounted) context.pop();
         }
         break;
@@ -1091,7 +1092,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       // 审校结论落库：按章覆盖上一轮的 open 条目，指纹相同的不重复堆积
       final findings =
           aiFindingsFromIssues(issues, chapterKey: '${chapter.id}');
-      await ref.read(repositoryProvider).replaceChapterReviewIssues(
+      await ref.read(reviewRepositoryProvider).replaceChapterReviewIssues(
             projectId: widget.projectId,
             chapterId: chapter.id,
             findings: findings,

@@ -268,7 +268,7 @@ class _CandidatesScreenState extends ConsumerState<CandidatesScreen> {
         await _acceptOne(candidate);
       } else {
         await ref
-            .read(repositoryProvider)
+            .read(entitiesRepositoryProvider)
             .setCandidateStatus(candidate.id, 'rejected');
         if (!mounted) return;
         _toast('已拒绝这条候选');
@@ -297,7 +297,7 @@ class _CandidatesScreenState extends ConsumerState<CandidatesScreen> {
           await _acceptOne(candidate, silent: true);
         } else {
           await ref
-              .read(repositoryProvider)
+              .read(entitiesRepositoryProvider)
               .setCandidateStatus(candidate.id, 'rejected');
         }
         done++;
@@ -319,7 +319,6 @@ class _CandidatesScreenState extends ConsumerState<CandidatesScreen> {
   /// 接受一条候选：实体去重后建档，关系需要两端都已存在。
   Future<void> _acceptOne(ExtractionCandidate candidate,
       {bool silent = false}) async {
-    final db = ref.read(repositoryProvider);
     final payload = CandidatePayload.parse(
       candidate.kind,
       candidate.payload,
@@ -331,27 +330,35 @@ class _CandidatesScreenState extends ConsumerState<CandidatesScreen> {
 
     if (payload.isEntity) {
       final name = payload.name.trim();
-      final entities = await db.entitiesOf(widget.projectId);
+      final entities = await ref
+          .read(entitiesRepositoryProvider)
+          .entitiesOf(widget.projectId);
       final exists = entities.any((entity) => _sameName(entity.name, name));
       if (exists) {
-        await db.setCandidateStatus(candidate.id, 'accepted');
+        await ref
+            .read(entitiesRepositoryProvider)
+            .setCandidateStatus(candidate.id, 'accepted');
         if (!silent) _toast('「$name」已经在档案里，跳过建档（候选已标记为接受）');
         return;
       }
-      await db.createEntity(
-        projectId: widget.projectId,
-        name: name,
-        kind: payload.entityKindKey,
-        aliases: payload.aliases,
-        summary: payload.summary,
-      );
-      await db.setCandidateStatus(candidate.id, 'accepted');
+      await ref.read(entitiesRepositoryProvider).createEntity(
+            projectId: widget.projectId,
+            name: name,
+            kind: payload.entityKindKey,
+            aliases: payload.aliases,
+            summary: payload.summary,
+          );
+      await ref
+          .read(entitiesRepositoryProvider)
+          .setCandidateStatus(candidate.id, 'accepted');
       if (!silent) _toast('已建档：$name');
       return;
     }
 
     if (payload.isRelation) {
-      final entities = await db.entitiesOf(widget.projectId);
+      final entities = await ref
+          .read(entitiesRepositoryProvider)
+          .entitiesOf(widget.projectId);
       Entity? find(String name) {
         for (final entity in entities) {
           if (_sameName(entity.name, name)) return entity;
@@ -368,14 +375,16 @@ class _CandidatesScreenState extends ConsumerState<CandidatesScreen> {
       if (from.id == to.id) {
         throw const _CandidateException('这条关系的两端是同一个实体，跳过');
       }
-      await db.upsertRelation(
-        projectId: widget.projectId,
-        fromId: from.id,
-        toId: to.id,
-        kind: payload.relationKind,
-        note: payload.evidence,
-      );
-      await db.setCandidateStatus(candidate.id, 'accepted');
+      await ref.read(entitiesRepositoryProvider).upsertRelation(
+            projectId: widget.projectId,
+            fromId: from.id,
+            toId: to.id,
+            kind: payload.relationKind,
+            note: payload.evidence,
+          );
+      await ref
+          .read(entitiesRepositoryProvider)
+          .setCandidateStatus(candidate.id, 'accepted');
       if (!silent) _toast('已建关系：${payload.from} → ${payload.to}');
     }
   }

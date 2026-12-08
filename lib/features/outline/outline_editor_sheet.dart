@@ -87,19 +87,18 @@ class _OutlineEditorSheetState extends ConsumerState<OutlineEditorSheet> {
 
   Future<void> _save() async {
     setState(() => _busy = true);
-    final db = ref.read(repositoryProvider);
-    await db.saveOutline(
-      projectId: widget.projectId,
-      chapterId: _card.chapterId,
-      goal: _goal.text.trim(),
-      conflict: _conflict.text.trim(),
-      hook: _hook.text.trim(),
-      payoff: _payoff.text.trim(),
-      pov: _pov.text.trim(),
-      wordBudget: int.tryParse(_budget.text.trim()) ?? 0,
-      summary: _summary.text.trim(),
-      note: _note.text.trim(),
-    );
+    await ref.read(outlineRepositoryProvider).saveOutline(
+          projectId: widget.projectId,
+          chapterId: _card.chapterId,
+          goal: _goal.text.trim(),
+          conflict: _conflict.text.trim(),
+          hook: _hook.text.trim(),
+          payoff: _payoff.text.trim(),
+          pov: _pov.text.trim(),
+          wordBudget: int.tryParse(_budget.text.trim()) ?? 0,
+          summary: _summary.text.trim(),
+          note: _note.text.trim(),
+        );
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }
@@ -124,7 +123,7 @@ class _OutlineEditorSheetState extends ConsumerState<OutlineEditorSheet> {
     );
     if (confirmed != true) return;
     setState(() => _busy = true);
-    await ref.read(repositoryProvider).deleteOutline(_card.chapterId);
+    await ref.read(outlineRepositoryProvider).deleteOutline(_card.chapterId);
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }

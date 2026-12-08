@@ -167,7 +167,7 @@ class _ChaptersScreenState extends ConsumerState<ChaptersScreen> {
 
     setState(() => _pendingOrder = next);
     final ok = await ref
-        .read(repositoryProvider)
+        .read(chaptersRepositoryProvider)
         .reorderChapters(widget.projectId, next);
     if (!mounted) return;
     if (!ok) {
@@ -180,10 +180,12 @@ class _ChaptersScreenState extends ConsumerState<ChaptersScreen> {
   }
 
   Future<void> _newChapter() async {
-    final db = ref.read(repositoryProvider);
-    final index = await db.nextChapterIndex(widget.projectId);
-    final id = await db.createChapter(
-        projectId: widget.projectId, title: '第 $index 章');
+    final index = await ref
+        .read(chaptersRepositoryProvider)
+        .nextChapterIndex(widget.projectId);
+    final id = await ref
+        .read(chaptersRepositoryProvider)
+        .createChapter(projectId: widget.projectId, title: '第 $index 章');
     if (mounted) context.push('/p/${widget.projectId}/chapter/$id');
   }
 
@@ -227,7 +229,7 @@ class _ChaptersScreenState extends ConsumerState<ChaptersScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await ref.read(repositoryProvider).deleteChapter(chapter.id);
+    await ref.read(chaptersRepositoryProvider).deleteChapter(chapter.id);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

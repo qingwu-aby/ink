@@ -9,7 +9,6 @@ import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
 import '../../app/models.dart';
 
-import '../../app/repository.dart';
 import '../../domain/outline/book_digest.dart';
 import '../../providers.dart';
 
@@ -30,8 +29,6 @@ class BookPlanScreen extends ConsumerStatefulWidget {
 
 class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
   bool _busy = false;
-
-  WorkspaceRepository get _db => ref.read(repositoryProvider);
 
   @override
   Widget build(BuildContext context) {
@@ -136,16 +133,16 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
     String field,
     String value,
   ) async {
-    await _db.saveBookPlan(
-      projectId: widget.projectId,
-      logline: field == 'logline' ? value : null,
-      theme: field == 'theme' ? value : null,
-      premise: field == 'premise' ? value : null,
-      mainArc: field == 'mainArc' ? value : null,
-      ending: field == 'ending' ? value : null,
-      tone: field == 'tone' ? value : null,
-      notes: field == 'notes' ? value : null,
-    );
+    await ref.read(outlineRepositoryProvider).saveBookPlan(
+          projectId: widget.projectId,
+          logline: field == 'logline' ? value : null,
+          theme: field == 'theme' ? value : null,
+          premise: field == 'premise' ? value : null,
+          mainArc: field == 'mainArc' ? value : null,
+          ending: field == 'ending' ? value : null,
+          tone: field == 'tone' ? value : null,
+          notes: field == 'notes' ? value : null,
+        );
   }
 
   Future<void> _handleMenu(String value) async {
@@ -172,16 +169,16 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
       builder: (_) => const _VolumeEditorSheet(),
     );
     if (draft == null) return;
-    await _db.createVolume(
-      projectId: widget.projectId,
-      title: draft.title,
-      goal: draft.goal,
-      summary: draft.summary,
-      wordBudget: draft.wordBudget,
-      expectedChaptersMin: draft.expectedChaptersMin,
-      expectedChaptersMax: draft.expectedChaptersMax,
-      realmSpan: draft.realmSpan,
-    );
+    await ref.read(volumesRepositoryProvider).createVolume(
+          projectId: widget.projectId,
+          title: draft.title,
+          goal: draft.goal,
+          summary: draft.summary,
+          wordBudget: draft.wordBudget,
+          expectedChaptersMin: draft.expectedChaptersMin,
+          expectedChaptersMax: draft.expectedChaptersMax,
+          realmSpan: draft.realmSpan,
+        );
   }
 
   Future<void> _editVolume(VolumeCard card) async {
@@ -191,22 +188,23 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
       builder: (_) => _VolumeEditorSheet(initial: card),
     );
     if (draft == null) return;
-    final row = await _db.volumeOf(card.id);
+    final row = await ref.read(volumesRepositoryProvider).volumeOf(card.id);
     if (row == null) return;
-    await _db.updateVolume(row.copyWith(
-      title: draft.title,
-      goal: draft.goal,
-      summary: draft.summary,
-      wordBudget: draft.wordBudget,
-      expectedChaptersMin: draft.expectedChaptersMin,
-      expectedChaptersMax: draft.expectedChaptersMax,
-      realmSpan: draft.realmSpan,
-      status: draft.status,
-    ));
+    await ref.read(volumesRepositoryProvider).updateVolume(row.copyWith(
+          title: draft.title,
+          goal: draft.goal,
+          summary: draft.summary,
+          wordBudget: draft.wordBudget,
+          expectedChaptersMin: draft.expectedChaptersMin,
+          expectedChaptersMax: draft.expectedChaptersMax,
+          realmSpan: draft.realmSpan,
+          status: draft.status,
+        ));
   }
 
   Future<void> _assignChapters(VolumeCard card) async {
-    final chapters = await _db.chaptersOf(widget.projectId);
+    final chapters =
+        await ref.read(chaptersRepositoryProvider).chaptersOf(widget.projectId);
     final candidates =
         chapters.where((chapter) => chapter.volumeId != card.id).toList();
     if (candidates.isEmpty) {
@@ -222,27 +220,28 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
       ),
     );
     if (picked == null || picked.isEmpty) return;
-    await _db.assignChaptersToVolume(
-      projectId: widget.projectId,
-      chapterIds: picked,
-      volumeId: card.id,
-    );
+    await ref.read(volumesRepositoryProvider).assignChaptersToVolume(
+          projectId: widget.projectId,
+          chapterIds: picked,
+          volumeId: card.id,
+        );
     _toast('已把 ${picked.length} 章归入本卷');
   }
 
   Future<void> _clearVolume(VolumeCard card) async {
     final ok = await _confirm('把本卷的 ${card.chapterCount} 章收回「未分卷」？');
     if (!ok) return;
-    final chapters = await _db.chaptersOf(widget.projectId);
+    final chapters =
+        await ref.read(chaptersRepositoryProvider).chaptersOf(widget.projectId);
     final ids = [
       for (final chapter in chapters)
         if (chapter.volumeId == card.id) chapter.id,
     ];
-    await _db.assignChaptersToVolume(
-      projectId: widget.projectId,
-      chapterIds: ids,
-      volumeId: null,
-    );
+    await ref.read(volumesRepositoryProvider).assignChaptersToVolume(
+          projectId: widget.projectId,
+          chapterIds: ids,
+          volumeId: null,
+        );
     _toast('本卷的章节已收回未分卷');
   }
 
@@ -251,26 +250,31 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
       '删除《${card.displayTitle}》？\n卷里的 ${card.chapterCount} 章不会被删，只会回到「未分卷」。',
     );
     if (!ok) return;
-    await _db.deleteVolume(card.id);
+    await ref.read(volumesRepositoryProvider).deleteVolume(card.id);
     _toast('已删除本卷');
   }
 
   Future<void> _reorderVolumes(int oldIndex, int newIndex) async {
-    final volumes = await _db.volumesOf(widget.projectId);
+    final volumes =
+        await ref.read(volumesRepositoryProvider).volumesOf(widget.projectId);
     if (oldIndex < 0 || oldIndex >= volumes.length) return;
     var target = newIndex;
     if (target > oldIndex) target -= 1;
     final ids = [for (final volume in volumes) volume.id];
     final moved = ids.removeAt(oldIndex);
     ids.insert(target.clamp(0, ids.length), moved);
-    await _db.reorderVolumes(widget.projectId, ids);
+    await ref
+        .read(volumesRepositoryProvider)
+        .reorderVolumes(widget.projectId, ids);
   }
 
   Future<void> _backfillSummaries() async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final count = await _db.backfillSummaries(widget.projectId);
+      final count = await ref
+          .read(outlineRepositoryProvider)
+          .backfillSummaries(widget.projectId);
       _toast(count == 0 ? '没有需要回填的章（都写过概要了）' : '已从正文回填 $count 章的概要');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -281,7 +285,9 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final count = await _db.backfillVolumeSummaries(widget.projectId);
+      final count = await ref
+          .read(volumesRepositoryProvider)
+          .backfillVolumeSummaries(widget.projectId);
       _toast(count == 0 ? '没有可汇总的章概要' : '已用章概要回填 $count 卷');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -293,13 +299,27 @@ class _BookPlanScreenState extends ConsumerState<BookPlanScreen> {
     setState(() => _busy = true);
     try {
       final project = ref.read(projectProvider(widget.projectId)).value;
-      final plan = await _db.bookPlanOf(widget.projectId);
-      final volumes = await _db.volumeCardsOf(widget.projectId);
-      final cards = await _db.outlineCardsOf(widget.projectId);
-      final chapters = await _db.chaptersOf(widget.projectId);
-      final entities = await _db.entitiesOf(widget.projectId);
-      final relations = await _db.relationsOf(widget.projectId);
-      final foreshadows = await _db.foreshadowsOf(widget.projectId);
+      final plan = await ref
+          .read(outlineRepositoryProvider)
+          .bookPlanOf(widget.projectId);
+      final volumes = await ref
+          .read(volumesRepositoryProvider)
+          .volumeCardsOf(widget.projectId);
+      final cards = await ref
+          .read(outlineRepositoryProvider)
+          .outlineCardsOf(widget.projectId);
+      final chapters = await ref
+          .read(chaptersRepositoryProvider)
+          .chaptersOf(widget.projectId);
+      final entities = await ref
+          .read(entitiesRepositoryProvider)
+          .entitiesOf(widget.projectId);
+      final relations = await ref
+          .read(entitiesRepositoryProvider)
+          .relationsOf(widget.projectId);
+      final foreshadows = await ref
+          .read(foreshadowRepositoryProvider)
+          .foreshadowsOf(widget.projectId);
 
       final volumeOfChapter = {
         for (final chapter in chapters) chapter.id: chapter.volumeId,

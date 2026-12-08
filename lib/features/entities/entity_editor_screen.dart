@@ -64,7 +64,8 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
   }
 
   Future<void> _load() async {
-    final entity = await ref.read(repositoryProvider).getEntity(_savedId);
+    final entity =
+        await ref.read(entitiesRepositoryProvider).getEntity(_savedId);
     if (!mounted) return;
     setState(() {
       if (entity != null) {
@@ -94,18 +95,17 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
   Future<void> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty) return;
-    final db = ref.read(repositoryProvider);
 
     if (_savedId == 0) {
-      final id = await db.createEntity(
-        projectId: widget.projectId,
-        name: name,
-        kind: _kind.key,
-        aliases: splitAliases(_aliases.text),
-        summary: _summary.text.trim(),
-        importance: _importance,
-        status: _status.key,
-      );
+      final id = await ref.read(entitiesRepositoryProvider).createEntity(
+            projectId: widget.projectId,
+            name: name,
+            kind: _kind.key,
+            aliases: splitAliases(_aliases.text),
+            summary: _summary.text.trim(),
+            importance: _importance,
+            status: _status.key,
+          );
       if (!mounted) return;
       setState(() => _savedId = id);
       // createEntity 没有 tags 参数，新建之后补写一次
@@ -118,22 +118,23 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
       return;
     }
 
-    final existing = await db.getEntity(_savedId);
+    final existing =
+        await ref.read(entitiesRepositoryProvider).getEntity(_savedId);
     if (existing == null) return;
-    await db.updateEntity(
-      existing.copyWith(
-        name: name,
-        kind: _kind.key,
-        aliases: encodeStringList(splitAliases(_aliases.text)),
-        tags: encodeTagText(parseTagText(_tags.text)),
-        summary: _summary.text.trim(),
-        importance: _importance,
-        status: _status.key,
-        deathChapter: Value(_status == EntityStatus.dead
-            ? int.tryParse(_deathChapter.text.trim())
-            : null),
-      ),
-    );
+    await ref.read(entitiesRepositoryProvider).updateEntity(
+          existing.copyWith(
+            name: name,
+            kind: _kind.key,
+            aliases: encodeStringList(splitAliases(_aliases.text)),
+            tags: encodeTagText(parseTagText(_tags.text)),
+            summary: _summary.text.trim(),
+            importance: _importance,
+            status: _status.key,
+            deathChapter: Value(_status == EntityStatus.dead
+                ? int.tryParse(_deathChapter.text.trim())
+                : null),
+          ),
+        );
     if (!mounted) return;
     setState(() {
       _dirty = false;
@@ -145,10 +146,12 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
   Future<void> _writeTags(int entityId) async {
     final tags = parseTagText(_tags.text);
     if (tags.isEmpty) return;
-    final db = ref.read(repositoryProvider);
-    final fresh = await db.getEntity(entityId);
+    final fresh =
+        await ref.read(entitiesRepositoryProvider).getEntity(entityId);
     if (fresh == null) return;
-    await db.updateEntity(fresh.copyWith(tags: encodeTagText(tags)));
+    await ref
+        .read(entitiesRepositoryProvider)
+        .updateEntity(fresh.copyWith(tags: encodeTagText(tags)));
   }
 
   @override
@@ -230,7 +233,9 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
                   ),
                 );
                 if (ok != true) return;
-                await ref.read(repositoryProvider).deleteEntity(_savedId);
+                await ref
+                    .read(entitiesRepositoryProvider)
+                    .deleteEntity(_savedId);
                 if (context.mounted) context.pop();
               },
             ),

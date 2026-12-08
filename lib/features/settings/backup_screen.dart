@@ -145,8 +145,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final stamp = BackupService.timestampSuffix(DateTime.now());
       final target = File('${support.path}${Platform.pathSeparator}'
           'kedao-backup-$stamp.zip');
-      exported =
-          await ref.read(repositoryProvider).exportBackupToFile(target.path);
+      exported = await ref
+          .read(maintenanceRepositoryProvider)
+          .exportBackupToFile(target.path);
       final bytes = await exported.readAsBytes();
 
       Uri? saved;
@@ -205,8 +206,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         return;
       }
 
-      final scheduled =
-          await ref.read(repositoryProvider).scheduleBackupImport(path);
+      final scheduled = await ref
+          .read(maintenanceRepositoryProvider)
+          .scheduleBackupImport(path);
       if (!mounted) return;
       if (!scheduled) {
         _toast('这份备份校验没通过（缺少 manifest 或 sqlite），没有安排导入');

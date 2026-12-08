@@ -148,7 +148,7 @@ class _FactsPanelState extends ConsumerState<FactsPanel> {
       message: '「${fact.factKey}」不再参与一致性校验，历史章节里的数值也就没人管了。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(repositoryProvider).deleteFact(fact.id);
+    await ref.read(entitiesRepositoryProvider).deleteFact(fact.id);
   }
 }
 
@@ -414,19 +414,18 @@ class _FactEditorSheetState extends ConsumerState<_FactEditorSheet> {
       return;
     }
     final since = int.tryParse(_since.text.trim()) ?? 1;
-    final db = ref.read(repositoryProvider);
     setState(() => _saving = true);
     try {
-      await db.upsertFact(
-        id: widget.fact?.id,
-        projectId: widget.projectId,
-        entityId: widget.entityId,
-        factKey: factKey,
-        valueText: _value.text.trim(),
-        numericValue: parseFactNumber(_numeric.text),
-        sinceChapter: since < 1 ? 1 : since,
-        note: _note.text.trim(),
-      );
+      await ref.read(entitiesRepositoryProvider).upsertFact(
+            id: widget.fact?.id,
+            projectId: widget.projectId,
+            entityId: widget.entityId,
+            factKey: factKey,
+            valueText: _value.text.trim(),
+            numericValue: parseFactNumber(_numeric.text),
+            sinceChapter: since < 1 ? 1 : since,
+            note: _note.text.trim(),
+          );
       if (!mounted) return;
       Navigator.of(context).pop();
     } finally {
@@ -443,7 +442,7 @@ class _FactEditorSheetState extends ConsumerState<_FactEditorSheet> {
       message: '「${fact.factKey}」不再参与一致性校验。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(repositoryProvider).deleteFact(fact.id);
+    await ref.read(entitiesRepositoryProvider).deleteFact(fact.id);
     if (mounted) Navigator.of(context).pop();
   }
 }

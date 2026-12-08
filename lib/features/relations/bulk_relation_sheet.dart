@@ -181,16 +181,15 @@ class _BulkRelationSheetState extends ConsumerState<_BulkRelationSheet> {
 
   Future<void> _commit() async {
     setState(() => _saving = true);
-    final db = ref.read(repositoryProvider);
     for (final id in widget.entityIds) {
       if (id == _center) continue;
-      await db.upsertRelation(
-        projectId: widget.projectId,
-        fromId: _centerFirst ? _center : id,
-        toId: _centerFirst ? id : _center,
-        kind: _kind,
-        strength: 3,
-      );
+      await ref.read(entitiesRepositoryProvider).upsertRelation(
+            projectId: widget.projectId,
+            fromId: _centerFirst ? _center : id,
+            toId: _centerFirst ? id : _center,
+            kind: _kind,
+            strength: 3,
+          );
     }
     if (!mounted) return;
     Navigator.of(context).pop(true);

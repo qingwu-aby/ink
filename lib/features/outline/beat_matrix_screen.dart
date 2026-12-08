@@ -770,22 +770,21 @@ class _PlotlineEditorSheetState extends ConsumerState<_PlotlineEditorSheet> {
   }
 
   Future<void> _save() async {
-    final db = ref.read(repositoryProvider);
     final title = _title.text.trim();
     setState(() => _saving = true);
     try {
       final plotline = widget.plotline;
       if (plotline == null) {
-        await db.createPlotline(
-          projectId: widget.projectId,
-          title: title.isEmpty ? '未命名情节线' : title,
-          color: _color,
-        );
+        await ref.read(plotRepositoryProvider).createPlotline(
+              projectId: widget.projectId,
+              title: title.isEmpty ? '未命名情节线' : title,
+              color: _color,
+            );
       } else {
-        await db.updatePlotline(plotline.copyWith(
-          title: title.isEmpty ? '未命名情节线' : title,
-          color: _color,
-        ));
+        await ref.read(plotRepositoryProvider).updatePlotline(plotline.copyWith(
+              title: title.isEmpty ? '未命名情节线' : title,
+              color: _color,
+            ));
       }
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -805,7 +804,7 @@ class _PlotlineEditorSheetState extends ConsumerState<_PlotlineEditorSheet> {
           : '「${plotline.title}」以及它名下的 ${widget.beatCount} 个节拍会一起删除，矩阵上这一行会清空。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(repositoryProvider).deletePlotline(plotline.id);
+    await ref.read(plotRepositoryProvider).deletePlotline(plotline.id);
     if (mounted) Navigator.of(context).pop();
   }
 }
@@ -975,7 +974,7 @@ class _BeatEditorSheetState extends ConsumerState<_BeatEditorSheet> {
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
-      await ref.read(repositoryProvider).upsertBeat(
+      await ref.read(plotRepositoryProvider).upsertBeat(
             id: widget.beat?.id,
             plotlineId: widget.plotlineId,
             projectId: widget.projectId,
@@ -999,7 +998,7 @@ class _BeatEditorSheetState extends ConsumerState<_BeatEditorSheet> {
       message: '这一格会空出来，矩阵上这一章可能因此变成空章。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(repositoryProvider).deleteBeat(beat.id);
+    await ref.read(plotRepositoryProvider).deleteBeat(beat.id);
     if (mounted) Navigator.of(context).pop();
   }
 }

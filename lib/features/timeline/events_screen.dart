@@ -539,34 +539,33 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   }
 
   Future<void> _save() async {
-    final db = ref.read(repositoryProvider);
     final chapterId = _chapterId == -1 ? null : _chapterId;
     setState(() => _saving = true);
     try {
       final event = widget.event;
       if (event == null) {
-        await db.createEvent(
-          projectId: widget.projectId,
-          chapterId: chapterId,
-          title: _title.text.trim(),
-          detail: _detail.text.trim(),
-          participants: splitParticipants(_participants.text),
-          whenText: _when.text.trim(),
-          kind: _kind,
-        );
+        await ref.read(eventsRepositoryProvider).createEvent(
+              projectId: widget.projectId,
+              chapterId: chapterId,
+              title: _title.text.trim(),
+              detail: _detail.text.trim(),
+              participants: splitParticipants(_participants.text),
+              whenText: _when.text.trim(),
+              kind: _kind,
+            );
       } else {
-        await db.updateEvent(event.copyWith(
-          // 可空列在 drift 的 copyWith 里是 Value<int?>，传 null 必须显式包 Value，
-          // 否则「清空章节」这个操作会被当成「不修改」。
-          chapterId: Value<int?>(chapterId),
-          title: _title.text.trim(),
-          detail: _detail.text.trim(),
-          // StoryEvent.participants 在库里是 JSON 字符串（createEvent 才接收 List），
-          // updateEvent 直接写整行，所以这里必须自己序列化。
-          participants: participantsFromText(_participants.text),
-          whenText: _when.text.trim(),
-          kind: _kind,
-        ));
+        await ref.read(eventsRepositoryProvider).updateEvent(event.copyWith(
+              // 可空列在 drift 的 copyWith 里是 Value<int?>，传 null 必须显式包 Value，
+              // 否则「清空章节」这个操作会被当成「不修改」。
+              chapterId: Value<int?>(chapterId),
+              title: _title.text.trim(),
+              detail: _detail.text.trim(),
+              // StoryEvent.participants 在库里是 JSON 字符串（createEvent 才接收 List），
+              // updateEvent 直接写整行，所以这里必须自己序列化。
+              participants: participantsFromText(_participants.text),
+              whenText: _when.text.trim(),
+              kind: _kind,
+            ));
       }
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -585,7 +584,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
           '「${event.title.trim().isEmpty ? '未命名事件' : event.title}」会从时间线上移除。',
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(repositoryProvider).deleteEvent(event.id);
+    await ref.read(eventsRepositoryProvider).deleteEvent(event.id);
     if (mounted) Navigator.of(context).pop();
   }
 }

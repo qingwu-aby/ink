@@ -207,7 +207,7 @@ class _ChapterOutlineScreenState extends ConsumerState<ChapterOutlineScreen> {
       case 'budget':
         setState(() => _busy = true);
         final count = await ref
-            .read(repositoryProvider)
+            .read(volumesRepositoryProvider)
             .distributeWordBudget(widget.projectId);
         if (!mounted) return;
         setState(() => _busy = false);
@@ -221,7 +221,7 @@ class _ChapterOutlineScreenState extends ConsumerState<ChapterOutlineScreen> {
       case 'backfill':
         setState(() => _busy = true);
         final count = await ref
-            .read(repositoryProvider)
+            .read(outlineRepositoryProvider)
             .backfillSummaries(widget.projectId);
         if (!mounted) return;
         setState(() => _busy = false);

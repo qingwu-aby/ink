@@ -84,7 +84,7 @@ class LibraryScreen extends ConsumerWidget {
       builder: (_) => const _NewProjectSheet(),
     );
     if (draft == null) return;
-    final id = await ref.read(repositoryProvider).createProject(
+    final id = await ref.read(projectsRepositoryProvider).createProject(
           title: draft.title,
           genre: draft.genre,
           wordGoal: draft.goal,
@@ -254,7 +254,7 @@ extension on _ProjectCard {
     );
     if (action != 'trash' || !context.mounted) return;
 
-    await ref.read(repositoryProvider).deleteProject(project.id);
+    await ref.read(projectsRepositoryProvider).deleteProject(project.id);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -262,7 +262,7 @@ extension on _ProjectCard {
         action: SnackBarAction(
           label: '撤销',
           onPressed: () =>
-              ref.read(repositoryProvider).restoreProject(project.id),
+              ref.read(projectsRepositoryProvider).restoreProject(project.id),
         ),
       ),
     );

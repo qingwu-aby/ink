@@ -211,7 +211,7 @@ class _ForeshadowScreenState extends ConsumerState<ForeshadowScreen> {
     );
     if (chapter == null || !mounted) return;
     await ref
-        .read(repositoryProvider)
+        .read(foreshadowRepositoryProvider)
         .resolveForeshadow(foreshadow.id, chapter);
     if (mounted) _toast('已标记在第 $chapter 章回收');
   }
@@ -222,7 +222,7 @@ class _ForeshadowScreenState extends ConsumerState<ForeshadowScreen> {
     String message,
   ) async {
     await ref
-        .read(repositoryProvider)
+        .read(foreshadowRepositoryProvider)
         .setForeshadowStatus(foreshadow.id, status);
     if (mounted) _toast(message);
   }
@@ -249,7 +249,9 @@ class _ForeshadowScreenState extends ConsumerState<ForeshadowScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await ref.read(repositoryProvider).deleteForeshadow(foreshadow.id);
+    await ref
+        .read(foreshadowRepositoryProvider)
+        .deleteForeshadow(foreshadow.id);
     if (mounted) _toast('已删掉那条伏笔');
   }
 
@@ -642,7 +644,6 @@ class _ForeshadowSheetState extends ConsumerState<_ForeshadowSheet> {
   Future<void> _save() async {
     final hook = _hook.text.trim();
     if (hook.isEmpty) return;
-    final db = ref.read(repositoryProvider);
     final existing = widget.existing;
     final resolved = _resolved;
     // 回收章优先：填了回收章就是已回收；没填就不能停在「已回收」
@@ -652,28 +653,34 @@ class _ForeshadowSheetState extends ConsumerState<_ForeshadowSheet> {
     setState(() => _busy = true);
 
     if (existing != null) {
-      await db.updateForeshadow(
-        existing.copyWith(
-          hook: hook,
-          plantedChapter: _planted,
-          resolvedChapter: Value(resolved),
-          status: status,
-          note: _note.text.trim(),
-        ),
-      );
+      await ref.read(foreshadowRepositoryProvider).updateForeshadow(
+            existing.copyWith(
+              hook: hook,
+              plantedChapter: _planted,
+              resolvedChapter: Value(resolved),
+              status: status,
+              note: _note.text.trim(),
+            ),
+          );
       if (mounted) Navigator.pop(context, '已保存这条伏笔');
       return;
     }
 
-    final id = await db.createForeshadow(
-      projectId: widget.projectId,
-      hook: hook,
-      plantedChapter: _planted,
-      resolvedChapter: resolved,
-      note: _note.text.trim(),
-    );
-    if (resolved != null) await db.resolveForeshadow(id, resolved);
-    if (status == 'abandoned') await db.setForeshadowStatus(id, 'abandoned');
+    final id = await ref.read(foreshadowRepositoryProvider).createForeshadow(
+          projectId: widget.projectId,
+          hook: hook,
+          plantedChapter: _planted,
+          resolvedChapter: resolved,
+          note: _note.text.trim(),
+        );
+    if (resolved != null)
+      await ref
+          .read(foreshadowRepositoryProvider)
+          .resolveForeshadow(id, resolved);
+    if (status == 'abandoned')
+      await ref
+          .read(foreshadowRepositoryProvider)
+          .setForeshadowStatus(id, 'abandoned');
     if (mounted) Navigator.pop(context, '记下了一条伏笔');
   }
 }

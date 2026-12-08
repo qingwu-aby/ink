@@ -83,7 +83,7 @@ class _TrashTile extends ConsumerWidget {
                 TextButton.icon(
                   onPressed: () async {
                     await ref
-                        .read(repositoryProvider)
+                        .read(projectsRepositoryProvider)
                         .restoreProject(project.id);
                     if (context.mounted) {
                       // 先清掉可能还挂着的「已移到回收站」，免得自相矛盾
@@ -133,8 +133,12 @@ class _TrashTile extends ConsumerWidget {
       ),
     );
     if (ok != true) return;
-    final db = ref.read(repositoryProvider);
-    final deviceId = await db.getSetting('sync.deviceId') ?? '';
-    await db.purgeProject(project.id, deviceId: deviceId);
+    final deviceId = await ref
+            .read(settingsRepositoryProvider)
+            .getSetting('sync.deviceId') ??
+        '';
+    await ref
+        .read(projectsRepositoryProvider)
+        .purgeProject(project.id, deviceId: deviceId);
   }
 }

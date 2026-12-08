@@ -20,7 +20,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   final _token = TextEditingController();
 
   late final SyncSettingsStore _store =
-      ref.read(repositoryProvider).syncSettingsStore();
+      ref.read(maintenanceRepositoryProvider).syncSettingsStore();
 
   bool _loading = true;
   bool _busy = false;
@@ -139,7 +139,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
     });
     try {
       await _save();
-      var outcome = await ref.read(repositoryProvider).runSyncWith(_store);
+      var outcome =
+          await ref.read(maintenanceRepositoryProvider).runSyncWith(_store);
 
       // 两边都改过：先问清楚，别静默覆盖
       if (outcome.needsDecision) {
@@ -154,7 +155,7 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
         if (!mounted) return;
         setState(() => _busy = true);
         outcome = await ref
-            .read(repositoryProvider)
+            .read(maintenanceRepositoryProvider)
             .runSyncWith(_store, resolutions: choices);
       }
 

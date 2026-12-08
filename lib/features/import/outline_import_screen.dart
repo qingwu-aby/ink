@@ -71,12 +71,12 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
 
   Future<void> _loadChapters() async {
     final chapters =
-        await ref.read(repositoryProvider).chaptersOf(widget.projectId);
+        await ref.read(chaptersRepositoryProvider).chaptersOf(widget.projectId);
     if (!mounted) return;
     setState(() => _chapters = chapters);
     final parsed = _parsed;
     if (parsed != null) {
-      final plan = await ref.read(repositoryProvider).planChapterImport(
+      final plan = await ref.read(importRepositoryProvider).planChapterImport(
             projectId: widget.projectId,
             parsed: parsed,
           );
@@ -87,21 +87,20 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
 
   Future<void> _loadPlaceholderSetting() async {
     final enabled =
-        await ref.read(repositoryProvider).readPlaceholderChapters();
+        await ref.read(importRepositoryProvider).readPlaceholderChapters();
     if (!mounted) return;
     setState(() => _placeholders = enabled);
   }
 
   Future<void> _accept(String text, String label) async {
-    final db = ref.read(repositoryProvider);
     // 解析放后台 isolate：整本总纲几万字，大文档不能在 UI 线程上卡几秒。
     final parsed = await compute(_parseChapters, text);
     final book = await compute(_parseBook, text);
-    final bookPlan = await db.planBookImport(
-      projectId: widget.projectId,
-      result: book,
-      importEntities: _importEntities,
-    );
+    final bookPlan = await ref.read(importRepositoryProvider).planBookImport(
+          projectId: widget.projectId,
+          result: book,
+          importEntities: _importEntities,
+        );
     if (!mounted) return;
     setState(() {
       _parsed = parsed;
@@ -186,18 +185,18 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
   }
 
   Future<void> _apply() async {
-    final db = ref.read(repositoryProvider);
     setState(() => _busy = true);
     try {
       if (_isBookMode) {
         final plan = _bookPlan!;
-        final outcome = await db.applyBookImport(
-          projectId: widget.projectId,
-          plan: plan,
-          mode: _mode,
-          importEntities: _importEntities,
-          createPlaceholderChapters: _placeholders,
-        );
+        final outcome =
+            await ref.read(importRepositoryProvider).applyBookImport(
+                  projectId: widget.projectId,
+                  plan: plan,
+                  mode: _mode,
+                  importEntities: _importEntities,
+                  createPlaceholderChapters: _placeholders,
+                );
         if (!mounted) return;
         final message = outcome.summary +
             (outcome.warnings.isEmpty ? '' : '（${outcome.warnings.first}）');
@@ -208,12 +207,13 @@ class _OutlineImportScreenState extends ConsumerState<OutlineImportScreen> {
 
       final plan = _chapterPlan;
       if (plan == null || plan.isEmpty) return;
-      final outcome = await db.applyChapterImport(
-        projectId: widget.projectId,
-        plan: plan,
-        mode: _mode,
-        createMissingChapters: _createMissing,
-      );
+      final outcome =
+          await ref.read(importRepositoryProvider).applyChapterImport(
+                projectId: widget.projectId,
+                plan: plan,
+                mode: _mode,
+                createMissingChapters: _createMissing,
+              );
       if (!mounted) return;
       final parts = <String>[
         if (outcome.createdChapters > 0) '新建 ${outcome.createdChapters} 章',

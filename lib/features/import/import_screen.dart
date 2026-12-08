@@ -310,22 +310,26 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     if (drafts == null) return;
     setState(() => _busy = true);
 
-    final db = ref.read(repositoryProvider);
+    final chapters = ref.read(chaptersRepositoryProvider);
     final createdIds = <int>[];
     try {
       // 实体只查一次、整批一个事务：几百章一次导入时，中途失败不会留下半本书。
-      final entities = await db.entitiesOf(widget.projectId);
+      final entities = await ref
+          .read(entitiesRepositoryProvider)
+          .entitiesOf(widget.projectId);
       final matcher = EntityMatcher(entities);
-      await db.transaction(() async {
+      await chapters.transaction(() async {
         for (final draft in drafts) {
-          final id = await db.createChapter(
-            projectId: widget.projectId,
-            title: draft.title,
-            body: draft.body,
-          );
+          final id = await ref.read(chaptersRepositoryProvider).createChapter(
+                projectId: widget.projectId,
+                title: draft.title,
+                body: draft.body,
+              );
           createdIds.add(id);
           if (entities.isNotEmpty) {
-            await db.replaceMentions(id, matcher.scan(draft.body));
+            await ref
+                .read(chaptersRepositoryProvider)
+                .replaceMentions(id, matcher.scan(draft.body));
           }
         }
       });
@@ -346,8 +350,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       final ai = ref.read(aiConfigProvider).value;
       if (ai != null && ai.enabled && ai.config.isReady) {
         final text = drafts.map((d) => d.body).join('\n\n');
-        final entities =
-            await ref.read(repositoryProvider).entitiesOf(widget.projectId);
+        final entities = await ref
+            .read(entitiesRepositoryProvider)
+            .entitiesOf(widget.projectId);
         if (!mounted) return;
         showDialog<void>(
           context: context,
@@ -374,7 +379,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
           final candidateDrafts = _candidateDrafts(result);
           final chapterId = createdIds.isEmpty ? null : createdIds.first;
           if (chapterId != null && candidateDrafts.isNotEmpty) {
-            await ref.read(repositoryProvider).replaceCandidates(
+            await ref.read(entitiesRepositoryProvider).replaceCandidates(
                   projectId: widget.projectId,
                   chapterId: chapterId,
                   drafts: candidateDrafts,

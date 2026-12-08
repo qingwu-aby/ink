@@ -97,7 +97,7 @@ class _ChapterVersionsScreenState extends ConsumerState<ChapterVersionsScreen> {
       return;
     }
     setState(() => _busy = true);
-    await ref.read(repositoryProvider).recordChapterVersion(
+    await ref.read(chaptersRepositoryProvider).recordChapterVersion(
           chapterId: chapter.id,
           projectId: widget.projectId,
           body: body,
@@ -135,25 +135,29 @@ class _ChapterVersionsScreenState extends ConsumerState<ChapterVersionsScreen> {
     if (ok != true || !mounted) return;
 
     setState(() => _busy = true);
-    final db = ref.read(repositoryProvider);
     final body = version.body;
     // 先给当前正文留底，再覆盖
-    await db.recordChapterVersion(
-      chapterId: chapter.id,
-      projectId: widget.projectId,
-      body: chapter.body,
-      source: 'manual',
-    );
-    await db.saveChapterBody(chapter.id, body);
+    await ref.read(chaptersRepositoryProvider).recordChapterVersion(
+          chapterId: chapter.id,
+          projectId: widget.projectId,
+          body: chapter.body,
+          source: 'manual',
+        );
+    await ref
+        .read(chaptersRepositoryProvider)
+        .saveChapterBody(chapter.id, body);
     // 正文换了，实体提及和段落索引要跟着重建（与正文编辑页保存时的顺序一致）
-    final entities = await db.entitiesOf(widget.projectId);
+    final entities =
+        await ref.read(entitiesRepositoryProvider).entitiesOf(widget.projectId);
     final spans = EntityMatcher(entities).scan(body);
-    await db.replaceMentions(chapter.id, spans);
-    await db.reindexParagraphs(
-      chapterId: chapter.id,
-      projectId: widget.projectId,
-      body: body,
-    );
+    await ref
+        .read(chaptersRepositoryProvider)
+        .replaceMentions(chapter.id, spans);
+    await ref.read(chaptersRepositoryProvider).reindexParagraphs(
+          chapterId: chapter.id,
+          projectId: widget.projectId,
+          body: body,
+        );
     if (!mounted) return;
     setState(() => _busy = false);
     _toast('已恢复到 ${versionStamp(version.createdAt)} 的版本');
@@ -184,7 +188,7 @@ class _ChapterVersionsScreenState extends ConsumerState<ChapterVersionsScreen> {
       ),
     );
     if (ok != true) return;
-    await ref.read(repositoryProvider).deleteVersion(version.id);
+    await ref.read(chaptersRepositoryProvider).deleteVersion(version.id);
     if (mounted) _toast('已删掉那个版本');
   }
 

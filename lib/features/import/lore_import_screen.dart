@@ -148,10 +148,11 @@ class _LoreImportScreenState extends ConsumerState<LoreImportScreen> {
       ),
     );
     try {
-      final known =
-          (await ref.read(repositoryProvider).entitiesOf(widget.projectId))
-              .map((e) => e.name)
-              .toList();
+      final known = (await ref
+              .read(entitiesRepositoryProvider)
+              .entitiesOf(widget.projectId))
+          .map((e) => e.name)
+          .toList();
       final extraction = await LlmClient(ai.config).extract(
         text: text,
         knownNames: known,
@@ -230,12 +231,13 @@ class _LoreImportScreenState extends ConsumerState<LoreImportScreen> {
     }
     setState(() => _busy = true);
     try {
-      final outcome = await ref.read(repositoryProvider).importLoreDocument(
-            projectId: widget.projectId,
-            entries: entries,
-            relations: relations,
-            worldview: _worldview.text,
-          );
+      final outcome =
+          await ref.read(importRepositoryProvider).importLoreDocument(
+                projectId: widget.projectId,
+                entries: entries,
+                relations: relations,
+                worldview: _worldview.text,
+              );
       if (!mounted) return;
       setState(() => _busy = false);
       ScaffoldMessenger.of(context)

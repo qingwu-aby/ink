@@ -422,7 +422,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _reseed() async {
-    await ref.read(repositoryProvider).reseedDemoData();
+    await ref.read(maintenanceRepositoryProvider).reseedDemoData();
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('示例项目已重建')));
@@ -449,7 +449,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
     if (ok != true) return;
-    await ref.read(repositoryProvider).wipeAllProjects();
+    await ref.read(maintenanceRepositoryProvider).wipeAllProjects();
     if (!mounted) return;
     context.go('/');
   }
