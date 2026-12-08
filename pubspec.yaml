@@ -1,4 +1,4 @@
-﻿name: kedao
+name: kedao
 description: "可道 · 小说写作知识图谱 — 正文与图谱双向绑定的长篇小说写作台"
 publish_to: 'none'
 version: 1.1.0+1
@@ -53,3 +53,6 @@ msix_config:
   msix_version: 1.1.0.0
   logo_path: assets/icon/app_icon.png
   capabilities: internetClient
+  # 本地自签发布者：必须与自签证书 Subject 完全一致（scripts/gen_dev_cert.ps1 生成
+  # CN=Kedao Dev）。上架 Microsoft Store 前要换成 Partner Center 预留的 Publisher。
+  publisher: CN=Kedao Dev
