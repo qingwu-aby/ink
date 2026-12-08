@@ -1,9 +1,8 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
 import '../../core/widgets/common.dart';
-import '../../data/db/app_database.dart';
 import '../../domain/sync/github_client.dart';
 import '../../domain/sync/sync_service.dart';
 import '../../domain/sync/sync_settings.dart';

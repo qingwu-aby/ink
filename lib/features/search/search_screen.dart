@@ -35,6 +35,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   int? _entityFilter;
   String _effectiveQuery = '';
   bool _searching = false;
+  bool _tooShortQuery = false;
+  Object? _error;
   int _seq = 0;
 
   @override
@@ -64,38 +66,79 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         _hits = const [];
         _entityHits = const [];
         _effectiveQuery = '';
+        _tooShortQuery = false;
+        _error = null;
       });
       return;
     }
 
+    // 正文索引是 FTS5 trigram：少于 3 个字切不出词，这时只查设定里的实体。
+    final tooShort = query.isNotEmpty && query.runes.length < 3;
     final token = ++_seq;
-    setState(() => _searching = true);
-    final db = ref.read(databaseProvider);
-    final hits = await db.searchParagraphs(widget.projectId, query, entityId: entityFilter);
-    final entities = query.isEmpty ? const <Entity>[] : await db.searchEntities(widget.projectId, query);
-
-    // 线索要按段算，一次算完；不要在每帧 build 里重算
-    Map<int, ParagraphClue> clues = const {};
-    if (hits.isNotEmpty) {
-      final mentions = await db.allMentions(widget.projectId);
-      final relations = await db.relationsOf(widget.projectId);
-      final byId = {for (final entity in await db.entitiesOf(widget.projectId)) entity.id: entity};
-      clues = buildParagraphClues(
-        hits: hits,
-        mentions: mentions,
-        relations: relations,
-        entityById: byId,
-      );
-    }
-
-    if (!mounted || token != _seq) return;
     setState(() {
-      _hits = hits;
-      _clues = clues;
-      _entityHits = entities;
-      _effectiveQuery = query;
-      _searching = false;
+      _searching = true;
+      _tooShortQuery = tooShort;
+      _error = null;
     });
+
+    try {
+      final db = ref.read(databaseProvider);
+      final List<ParagraphHit> hits;
+      if (query.isEmpty || tooShort) {
+        hits = const [];
+      } else if (entityFilter != null) {
+        // 「只看某人」要带实体过滤，走 DAO；普通检索走 provider 复用缓存。
+        hits = await db.searchParagraphs(
+          widget.projectId,
+          query,
+          entityId: entityFilter,
+        );
+      } else {
+        hits = await ref.read(
+          paragraphSearchProvider((projectId: widget.projectId, text: query))
+              .future,
+        );
+      }
+      final entities = query.isEmpty
+          ? const <Entity>[]
+          : await db.searchEntities(widget.projectId, query);
+
+      // 线索要按段算，一次算完；不要在每帧 build 里重算
+      Map<int, ParagraphClue> clues = const {};
+      if (hits.isNotEmpty) {
+        final mentions = await db.allMentions(widget.projectId);
+        final relations = await db.relationsOf(widget.projectId);
+        final byId = {
+          for (final entity in await db.entitiesOf(widget.projectId))
+            entity.id: entity
+        };
+        clues = buildParagraphClues(
+          hits: hits,
+          mentions: mentions,
+          relations: relations,
+          entityById: byId,
+        );
+      }
+
+      if (!mounted || token != _seq) return;
+      setState(() {
+        _hits = hits;
+        _clues = clues;
+        _entityHits = entities;
+        _effectiveQuery = query;
+        _searching = false;
+      });
+    } catch (error) {
+      if (!mounted || token != _seq) return;
+      setState(() {
+        _hits = const [];
+        _clues = const {};
+        _entityHits = const [];
+        _effectiveQuery = query;
+        _searching = false;
+        _error = error;
+      });
+    }
   }
 
   void _filterBy(Entity entity) {
@@ -106,7 +149,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final project = ref.watch(projectProvider(widget.projectId)).value;
-    final entities = ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
+    final ftsAvailable = ref.watch(ftsAvailableProvider).value;
+    final entities =
+        ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
     final filtered = _entityFilter == null
         ? null
         : entities.where((e) => e.id == _entityFilter).toList();
@@ -116,7 +161,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(project == null ? '检索' : '在《${project.title}》里找')),
+      appBar:
+          AppBar(title: Text(project == null ? '检索' : '在《${project.title}》里找')),
       body: Column(
         children: [
           Padding(
@@ -147,6 +193,22 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               ),
             ),
           ),
+          if (ftsAvailable == false)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, size: 13, color: context.muted),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '当前环境未启用全文索引，已退化为普通匹配',
+                      style: context.texts.labelSmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (filtered != null && filtered.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
@@ -154,7 +216,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 children: [
                   TagPill(
                     label: '只看 ${filtered.first.name}',
-                    color: EntityKind.parse(filtered.first.kind).color(Theme.of(context).brightness),
+                    color: EntityKind.parse(filtered.first.kind)
+                        .color(Theme.of(context).brightness),
                     icon: Icons.filter_alt_outlined,
                   ),
                   const SizedBox(width: 8),
@@ -192,7 +255,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       decoration: BoxDecoration(
                         color: color.withValues(alpha: 0.10),
                         borderRadius: BorderRadius.circular(17),
-                        border: Border.all(color: color.withValues(alpha: 0.30)),
+                        border:
+                            Border.all(color: color.withValues(alpha: 0.30)),
                       ),
                       child: Row(
                         children: [
@@ -200,10 +264,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                           const SizedBox(width: 6),
                           Text(
                             entity.name,
-                            style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: color,
+                                fontWeight: FontWeight.w600),
                           ),
                           const SizedBox(width: 4),
-                          Text('实体', style: context.texts.labelSmall?.copyWith(fontSize: 9.5)),
+                          Text('实体',
+                              style: context.texts.labelSmall
+                                  ?.copyWith(fontSize: 9.5)),
                         ],
                       ),
                     ),
@@ -211,8 +280,22 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 },
               ),
             ),
+          if (_hits.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Row(
+                children: [
+                  Text('正文段落',
+                      style: context.texts.labelMedium
+                          ?.copyWith(fontSize: 10.5, letterSpacing: 1)),
+                  const SizedBox(width: 8),
+                  Text('${_hits.length} 处命中', style: context.texts.labelSmall),
+                ],
+              ),
+            ),
           const SizedBox(height: 4),
-          Expanded(child: _buildResults(
+          Expanded(
+              child: _buildResults(
             context,
             grouped,
             filtered,
@@ -239,11 +322,28 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     if (_searching && _hits.isEmpty) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     }
+    if (_error != null) {
+      return EmptyState(
+        icon: Icons.error_outline,
+        title: '检索出错了',
+        description: '$_error',
+        action: OutlinedButton(onPressed: _run, child: const Text('重试')),
+      );
+    }
+    if (_tooShortQuery) {
+      return const EmptyState(
+        icon: Icons.keyboard_alt_outlined,
+        title: '再多打一个字',
+        description: '正文检索至少 3 个字：索引按三字一组切词，两个字命不中正文。\n'
+            '可以先点上面设定里的人物、地名进档案。',
+      );
+    }
     if (_hits.isEmpty) {
       return EmptyState(
         icon: Icons.search_off,
         title: filtered == null ? '没有找到' : '${filtered.first.name} 还没在正文里出现',
-        description: filtered == null ? '换个词试试。检索只看正文，不含设定档。' : '可能是还没写到，或者用了别的称呼。',
+        description:
+            filtered == null ? '换个词试试。检索只看正文，不含设定档。' : '可能是还没写到，或者用了别的称呼。',
       );
     }
 
@@ -263,7 +363,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               children: [
                 Text(
                   '第 ${first.chapterIndex} 章',
-                  style: context.texts.labelMedium?.copyWith(fontSize: 10.5, letterSpacing: 1),
+                  style: context.texts.labelMedium
+                      ?.copyWith(fontSize: 10.5, letterSpacing: 1),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -274,7 +375,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     style: context.texts.bodySmall,
                   ),
                 ),
-                Text('${hits.length} 段', style: context.texts.labelSmall?.copyWith(fontSize: 10)),
+                Text('${hits.length} 段',
+                    style: context.texts.labelSmall?.copyWith(fontSize: 10)),
               ],
             ),
             const SizedBox(height: 6),
@@ -384,7 +486,8 @@ class _HitTile extends StatelessWidget {
                       ),
                     ),
                   if (people.length > 4)
-                    Text('+${people.length - 4}', style: context.texts.labelSmall),
+                    Text('+${people.length - 4}',
+                        style: context.texts.labelSmall),
                   TextButton.icon(
                     onPressed: () => showClueSheet(
                       context,
@@ -423,14 +526,16 @@ class _HitTile extends StatelessWidget {
     );
 
     if (keyword.isEmpty) {
-      return TextSpan(text: text.length > 120 ? '${text.substring(0, 120)}…' : text);
+      return TextSpan(
+          text: text.length > 120 ? '${text.substring(0, 120)}…' : text);
     }
 
     final lower = text.toLowerCase();
     final target = keyword.toLowerCase();
     final index = lower.indexOf(target);
     if (index < 0) {
-      return TextSpan(text: text.length > 120 ? '${text.substring(0, 120)}…' : text);
+      return TextSpan(
+          text: text.length > 120 ? '${text.substring(0, 120)}…' : text);
     }
 
     const window = 48;
@@ -449,7 +554,6 @@ class _HitTile extends StatelessWidget {
     ]);
   }
 }
-
 
 /// 把线索里的实体 id 换成人。
 List<Entity> _peopleOf(ParagraphClue clue, Map<int, Entity> entityById) => [
@@ -479,9 +583,12 @@ Future<void> showClueSheet(
         children: [
           Row(
             children: [
-              Text('第 ${hit.chapterIndex} 章的线索', style: context.texts.headlineSmall),
+              Text('第 ${hit.chapterIndex} 章的线索',
+                  style: context.texts.headlineSmall),
               const SizedBox(width: 10),
-              TagPill(label: '${clue.entityIds.length} 人 · ${clue.links.length} 条关系'),
+              TagPill(
+                  label:
+                      '${clue.entityIds.length} 人 · ${clue.links.length} 条关系'),
             ],
           ),
           const SizedBox(height: 4),
@@ -509,11 +616,15 @@ Future<void> showClueSheet(
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: InkWell(
-                  onTap: () => showEntityPeek(context, projectId: projectId, entityId: person.id),
+                  onTap: () => showEntityPeek(context,
+                      projectId: projectId, entityId: person.id),
                   borderRadius: BorderRadius.circular(Radii.sm),
                   child: Row(
                     children: [
-                      KindAvatar(kind: EntityKind.parse(person.kind), name: person.name, size: 28),
+                      KindAvatar(
+                          kind: EntityKind.parse(person.kind),
+                          name: person.name,
+                          size: 28),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -521,7 +632,8 @@ Future<void> showClueSheet(
                           style: context.texts.bodyLarge,
                         ),
                       ),
-                      KindPill(kind: EntityKind.parse(person.kind), dense: true),
+                      KindPill(
+                          kind: EntityKind.parse(person.kind), dense: true),
                       const SizedBox(width: 4),
                       const Icon(Icons.chevron_right, size: 16),
                     ],
@@ -539,7 +651,9 @@ Future<void> showClueSheet(
                 child: Row(
                   children: [
                     Icon(
-                      RelationKind.parse(relation.kind).symmetric ? Icons.swap_horiz : Icons.east,
+                      RelationKind.parse(relation.kind).symmetric
+                          ? Icons.swap_horiz
+                          : Icons.east,
                       size: 13,
                       color: context.muted,
                     ),

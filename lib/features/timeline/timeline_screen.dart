@@ -25,11 +25,15 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final chapters = ref.watch(chaptersProvider(widget.projectId)).value ?? const <Chapter>[];
-    final entities = ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
-    final relations = ref.watch(relationsProvider(widget.projectId)).value ?? const <Relation>[];
+    final chapters = ref.watch(chaptersProvider(widget.projectId)).value ??
+        const <Chapter>[];
+    final entities =
+        ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
+    final relations = ref.watch(relationsProvider(widget.projectId)).value ??
+        const <Relation>[];
     final foreshadows =
-        ref.watch(foreshadowsProvider(widget.projectId)).value ?? const <Foreshadow>[];
+        ref.watch(foreshadowsProvider(widget.projectId)).value ??
+            const <Foreshadow>[];
 
     final byId = {for (final entity in entities) entity.id: entity};
     final chapterCount = chapters.isEmpty
@@ -96,7 +100,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                           color: EntityKind.parse(entity.kind)
                               .color(Theme.of(context).brightness),
                           onTap: () => setState(
-                            () => _focusEntity = _focusEntity == entity.id ? null : entity.id,
+                            () => _focusEntity =
+                                _focusEntity == entity.id ? null : entity.id,
                           ),
                         ),
                     ],
@@ -109,7 +114,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 40),
                     child: Center(
-                      child: Text('这个范围里没有关系。', style: context.texts.bodyMedium),
+                      child:
+                          Text('这个范围里没有关系。', style: context.texts.bodyMedium),
                     ),
                   )
                 else
@@ -176,12 +182,15 @@ class _Axis extends StatelessWidget {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    for (var chapter = 1; chapter <= chapterCount; chapter += step)
+                    for (var chapter = 1;
+                        chapter <= chapterCount;
+                        chapter += step)
                       Positioned(
                         left: (chapter - 1) * unit,
                         child: Text(
                           '$chapter',
-                          style: context.texts.labelSmall?.copyWith(fontSize: 9.5),
+                          style:
+                              context.texts.labelSmall?.copyWith(fontSize: 9.5),
                         ),
                       ),
                   ],
@@ -216,9 +225,16 @@ class _RelationTrack extends StatelessWidget {
     final dark = brightness == Brightness.dark;
     return switch (relation.kind) {
       'enemy' => dark ? const Color(0xFFDD7A69) : Mo.vermilion,
-      'ally' || 'friend' || 'peer' || 'clan' => dark ? const Color(0xFF6FB3A4) : Mo.jade,
+      'ally' ||
+      'friend' ||
+      'peer' ||
+      'clan' =>
+        dark ? const Color(0xFF6FB3A4) : Mo.jade,
       'spouse' || 'crush' => dark ? const Color(0xFFB08AA4) : Mo.plum,
-      'mentor' || 'liege' || 'parent' => dark ? const Color(0xFF8FB7C9) : Mo.indigo,
+      'mentor' ||
+      'liege' ||
+      'parent' =>
+        dark ? const Color(0xFF8FB7C9) : Mo.indigo,
       _ => dark ? const Color(0xFFD9A84E) : Mo.gold,
     };
   }
@@ -267,7 +283,9 @@ class _RelationTrack extends StatelessWidget {
                         ),
                       ],
                     ),
-                    Text(kind.label, style: context.texts.labelSmall?.copyWith(fontSize: 9.5)),
+                    Text(kind.label,
+                        style:
+                            context.texts.labelSmall?.copyWith(fontSize: 9.5)),
                   ],
                 ),
               ),
@@ -295,9 +313,11 @@ class _RelationTrack extends StatelessWidget {
                           height: 17,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
-                              color: color.withValues(alpha: open ? 0.30 : 0.20),
+                              color:
+                                  color.withValues(alpha: open ? 0.30 : 0.20),
                               borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: color.withValues(alpha: 0.55)),
+                              border: Border.all(
+                                  color: color.withValues(alpha: 0.55)),
                             ),
                             child: width > 46
                                 ? Center(
@@ -330,7 +350,10 @@ class _RelationTrack extends StatelessWidget {
 }
 
 class _HookTrack extends StatelessWidget {
-  const _HookTrack({required this.hook, required this.chapterCount, required this.labelWidth});
+  const _HookTrack(
+      {required this.hook,
+      required this.chapterCount,
+      required this.labelWidth});
 
   final Foreshadow hook;
   final int chapterCount;
@@ -380,7 +403,9 @@ class _HookTrack extends StatelessWidget {
                                   color: color.withValues(alpha: 0.5),
                                 ),
                               )
-                            : Container(height: 1, color: color.withValues(alpha: 0.45)),
+                            : Container(
+                                height: 1,
+                                color: color.withValues(alpha: 0.45)),
                       ),
                       Positioned(
                         left: left - 3,
@@ -388,7 +413,8 @@ class _HookTrack extends StatelessWidget {
                         child: Container(
                           width: 7,
                           height: 7,
-                          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                          decoration: BoxDecoration(
+                              color: color, shape: BoxShape.circle),
                         ),
                       ),
                       if (resolved != null)
@@ -420,7 +446,8 @@ class _DashedLinePainter extends CustomPainter {
       ..color = color
       ..strokeWidth = 1;
     for (var x = 0.0; x < size.width; x += 5) {
-      canvas.drawLine(Offset(x, 0.5), Offset(math.min(x + 3, size.width), 0.5), paint);
+      canvas.drawLine(
+          Offset(x, 0.5), Offset(math.min(x + 3, size.width), 0.5), paint);
     }
   }
 
@@ -453,7 +480,9 @@ class _FilterChip extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected ? base.withValues(alpha: 0.13) : context.surface,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: selected ? base.withValues(alpha: 0.42) : context.border),
+            border: Border.all(
+                color:
+                    selected ? base.withValues(alpha: 0.42) : context.border),
           ),
           child: Text(
             label,

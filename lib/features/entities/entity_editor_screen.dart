@@ -11,8 +11,9 @@ import '../../core/utils/text_utils.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
-import '../project/project_shell.dart';
+import '../editor/chapter_ux_helpers.dart';
 import '../relations/relation_editor_sheet.dart';
+import 'facts_panel.dart';
 
 class EntityEditorScreen extends ConsumerStatefulWidget {
   const EntityEditorScreen({
@@ -31,6 +32,7 @@ class EntityEditorScreen extends ConsumerStatefulWidget {
 class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
   final _name = TextEditingController();
   final _aliases = TextEditingController();
+  final _tags = TextEditingController();
   final _summary = TextEditingController();
   final _deathChapter = TextEditingController();
 
@@ -54,6 +56,7 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
     }
     _name.addListener(_onChanged);
     _aliases.addListener(_onChanged);
+    _tags.addListener(_onChanged);
     _summary.addListener(_onChanged);
     _deathChapter.addListener(_onChanged);
   }
@@ -65,11 +68,13 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
       if (entity != null) {
         _name.text = entity.name;
         _aliases.text = parseStringList(entity.aliases).join(' ');
+        _tags.text = tagsToEditorText(entity.tags);
         _summary.text = entity.summary;
         _kind = EntityKind.parse(entity.kind);
         _status = EntityStatus.parse(entity.status);
         _importance = entity.importance;
-        if (entity.deathChapter != null) _deathChapter.text = '${entity.deathChapter}';
+        if (entity.deathChapter != null)
+          _deathChapter.text = '${entity.deathChapter}';
       }
       _loading = false;
       _dirty = false;
@@ -101,8 +106,13 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
       );
       if (!mounted) return;
       setState(() => _savedId = id);
-      _savedHint = '已创建';
-      _dirty = false;
+      // createEntity 没有 tags 参数，新建之后补写一次
+      await _writeTags(id);
+      if (!mounted) return;
+      setState(() {
+        _dirty = false;
+        _savedHint = '已创建';
+      });
       return;
     }
 
@@ -113,10 +123,13 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
         name: name,
         kind: _kind.key,
         aliases: encodeStringList(splitAliases(_aliases.text)),
+        tags: encodeTagText(parseTagText(_tags.text)),
         summary: _summary.text.trim(),
         importance: _importance,
         status: _status.key,
-        deathChapter: Value(_status == EntityStatus.dead ? int.tryParse(_deathChapter.text.trim()) : null),
+        deathChapter: Value(_status == EntityStatus.dead
+            ? int.tryParse(_deathChapter.text.trim())
+            : null),
       ),
     );
     if (!mounted) return;
@@ -126,11 +139,22 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
     });
   }
 
+  /// 标签只有 `updateEntity` 能写，所以新实体建好后单独补一次。
+  Future<void> _writeTags(int entityId) async {
+    final tags = parseTagText(_tags.text);
+    if (tags.isEmpty) return;
+    final db = ref.read(databaseProvider);
+    final fresh = await db.getEntity(entityId);
+    if (fresh == null) return;
+    await db.updateEntity(fresh.copyWith(tags: encodeTagText(tags)));
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
     _name.dispose();
     _aliases.dispose();
+    _tags.dispose();
     _summary.dispose();
     _deathChapter.dispose();
     super.dispose();
@@ -138,15 +162,21 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final entities = ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
-    final relations = ref.watch(relationsProvider(widget.projectId)).value ?? const <Relation>[];
-    final mentions = ref.watch(mentionsProvider(widget.projectId)).value ?? const <Mention>[];
-    final chapters = ref.watch(chaptersProvider(widget.projectId)).value ?? const <Chapter>[];
+    final entities =
+        ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
+    final relations = ref.watch(relationsProvider(widget.projectId)).value ??
+        const <Relation>[];
+    final mentions = ref.watch(mentionsProvider(widget.projectId)).value ??
+        const <Mention>[];
+    final chapters = ref.watch(chaptersProvider(widget.projectId)).value ??
+        const <Chapter>[];
 
     final byId = <int, Entity>{for (final e in entities) e.id: e};
     final myRelations = _savedId == 0
         ? <Relation>[]
-        : (relations.where((r) => r.fromId == _savedId || r.toId == _savedId).toList()
+        : (relations
+            .where((r) => r.fromId == _savedId || r.toId == _savedId)
+            .toList()
           ..sort((a, b) => b.strength.compareTo(a.strength)));
 
     final myMentions = mentions.where((m) => m.entityId == _savedId).toList();
@@ -184,10 +214,14 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
                     title: const Text('删除这个实体？'),
                     content: Text('「${_name.text.trim()}」的关系会一并删除，正文里的提及也会消失。'),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+                      TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('取消')),
                       TextButton(
                         onPressed: () => Navigator.pop(context, true),
-                        style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+                        style: TextButton.styleFrom(
+                            foregroundColor:
+                                Theme.of(context).colorScheme.error),
                         child: const Text('删除'),
                       ),
                     ],
@@ -248,6 +282,15 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
                       ),
                       const SizedBox(height: 12),
                       TextField(
+                        controller: _tags,
+                        decoration: const InputDecoration(
+                          labelText: '标签',
+                          hintText: '用逗号分隔，例：主角，暗线，城府深',
+                          helperText: '标签只用来归类筛选，不会影响正文高亮',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
                         controller: _summary,
                         minLines: 3,
                         maxLines: 8,
@@ -263,7 +306,13 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
                           Text('重要度', style: context.texts.titleSmall),
                           const SizedBox(width: 10),
                           Text(
-                            const ['道具', '过场', '配角', '重要', '主角'][_importance - 1],
+                            const [
+                              '道具',
+                              '过场',
+                              '配角',
+                              '重要',
+                              '主角'
+                            ][_importance - 1],
                             style: context.texts.bodySmall,
                           ),
                           Expanded(
@@ -298,7 +347,9 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
                             _Choice(
                               label: status.label,
                               selected: _status == status,
-                              color: status == EntityStatus.dead ? Mo.vermilion : null,
+                              color: status == EntityStatus.dead
+                                  ? Mo.vermilion
+                                  : null,
                               onTap: () {
                                 setState(() => _status = status);
                                 _onChanged();
@@ -320,6 +371,11 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
                     ],
                   ),
                 ),
+                if (_savedId > 0)
+                  FactsPanel(
+                    entityId: _savedId,
+                    projectId: widget.projectId,
+                  ),
                 if (_savedId > 0) ...[
                   const SizedBox(height: 14),
                   SectionCard(
@@ -336,14 +392,16 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
                             child: const Text('看所有段落'),
                           ),
                     child: appearedChapters.isEmpty
-                        ? Text('在正文里写下这个名字，这里就会自动出现记录。', style: context.texts.bodySmall)
+                        ? Text('在正文里写下这个名字，这里就会自动出现记录。',
+                            style: context.texts.bodySmall)
                         : Wrap(
                             spacing: 8,
                             runSpacing: 8,
                             children: [
                               for (final chapter in appearedChapters.take(12))
                                 GestureDetector(
-                                  onTap: () => context.push('/p/${widget.projectId}/chapter/${chapter.id}'),
+                                  onTap: () => context.push(
+                                      '/p/${widget.projectId}/chapter/${chapter.id}'),
                                   child: TagPill(
                                     label: '第 ${chapter.index} 章',
                                     color: EntityKind.parse(_kind.key)
@@ -363,16 +421,22 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
                       label: const Text('添加'),
                     ),
                     child: myRelations.isEmpty
-                        ? Text('还没有连线。孤立的角色在长篇里几乎等于不存在。', style: context.texts.bodySmall)
+                        ? Text('还没有连线。孤立的角色在长篇里几乎等于不存在。',
+                            style: context.texts.bodySmall)
                         : Column(
                             children: [
                               for (final relation in myRelations)
                                 _RelationTile(
                                   relation: relation,
                                   selfId: _savedId,
-                                  other: byId[relation.fromId == _savedId ? relation.toId : relation.fromId],
+                                  other: byId[relation.fromId == _savedId
+                                      ? relation.toId
+                                      : relation.fromId],
                                   onTap: () async {
-                                    final other = byId[relation.fromId == _savedId ? relation.toId : relation.fromId];
+                                    final other = byId[
+                                        relation.fromId == _savedId
+                                            ? relation.toId
+                                            : relation.fromId];
                                     if (other == null) return;
                                     await showRelationEditor(
                                       context,
@@ -402,7 +466,8 @@ class _EntityEditorScreenState extends ConsumerState<EntityEditorScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _EntityPicker(projectId: widget.projectId, excludeId: _savedId),
+      builder: (_) =>
+          _EntityPicker(projectId: widget.projectId, excludeId: _savedId),
     );
     if (picked == null || !context.mounted) return;
     await showRelationEditor(
@@ -439,7 +504,9 @@ class _RelationTile extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              kind.symmetric ? Icons.swap_horiz : (outgoing ? Icons.east : Icons.west),
+              kind.symmetric
+                  ? Icons.swap_horiz
+                  : (outgoing ? Icons.east : Icons.west),
               size: 15,
               color: context.muted,
             ),
@@ -447,7 +514,10 @@ class _RelationTile extends StatelessWidget {
             Text(kind.label, style: context.texts.labelLarge),
             const SizedBox(width: 10),
             if (other != null) ...[
-              KindAvatar(kind: EntityKind.parse(other!.kind), name: other!.name, size: 22),
+              KindAvatar(
+                  kind: EntityKind.parse(other!.kind),
+                  name: other!.name,
+                  size: 22),
               const SizedBox(width: 6),
             ],
             Expanded(
@@ -455,11 +525,14 @@ class _RelationTile extends StatelessWidget {
                 other?.name ?? '（已删除）',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: context.texts.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface),
+                style: context.texts.bodyMedium
+                    ?.copyWith(color: Theme.of(context).colorScheme.onSurface),
               ),
             ),
             Text(
-              relation.validTo == null ? '第 ${relation.validFrom} 章起' : '第 ${relation.validFrom}–${relation.validTo} 章',
+              relation.validTo == null
+                  ? '第 ${relation.validFrom} 章起'
+                  : '第 ${relation.validFrom}–${relation.validTo} 章',
               style: context.texts.labelSmall,
             ),
           ],
@@ -495,7 +568,8 @@ class _Choice extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? base.withValues(alpha: 0.13) : context.sunken,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: selected ? base.withValues(alpha: 0.42) : context.border),
+          border: Border.all(
+              color: selected ? base.withValues(alpha: 0.42) : context.border),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -534,10 +608,14 @@ class _EntityPickerState extends ConsumerState<_EntityPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final entities = ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
+    final entities =
+        ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
     final list = entities
         .where((e) => e.id != widget.excludeId)
-        .where((e) => _query.isEmpty || e.name.contains(_query) || e.aliases.contains(_query))
+        .where((e) =>
+            _query.isEmpty ||
+            e.name.contains(_query) ||
+            e.aliases.contains(_query))
         .toList();
 
     return SizedBox(
@@ -567,11 +645,14 @@ class _EntityPickerState extends ConsumerState<_EntityPicker> {
                       final kind = EntityKind.parse(entity.kind);
                       return ListTile(
                         dense: true,
-                        leading: KindAvatar(kind: kind, name: entity.name, size: 32),
-                        title: Text(entity.name, style: context.texts.bodyLarge),
+                        leading:
+                            KindAvatar(kind: kind, name: entity.name, size: 32),
+                        title:
+                            Text(entity.name, style: context.texts.bodyLarge),
                         subtitle: entity.summary.isEmpty
                             ? null
-                            : Text(entity.summary, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            : Text(entity.summary,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
                         trailing: KindPill(kind: kind, dense: true),
                         onTap: () => Navigator.of(context).pop(entity),
                       );

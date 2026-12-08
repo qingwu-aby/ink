@@ -1,7 +1,11 @@
 import 'dart:convert';
 
 /// 同步文件的格式版本。改结构时 +1，读的时候能识别旧文件。
-const int kLibraryFormatVersion = 1;
+///
+/// v1 → v2：新增结构化写作数据（场景卡、情节线节拍、事件、数值事实、
+/// 章节历史版本、AI 审校结果、每日字数）。所有新字段都是可选的，
+/// 所以 v1 的旧文件仍然能被 v2 读出（缺的字段按默认值补齐）。
+const int kLibraryFormatVersion = 2;
 
 /// 一份完整的书库快照。这也是写进 GitHub 那个 JSON 文件的内容。
 class LibraryBundle {
@@ -89,6 +93,10 @@ class ProjectBundle {
     required this.entities,
     required this.relations,
     required this.foreshadows,
+    this.dailyGoal = 0,
+    this.events = const [],
+    this.plotlines = const [],
+    this.dailyWords = const [],
   });
 
   final String syncId;
@@ -105,18 +113,34 @@ class ProjectBundle {
   final List<RelationBundle> relations;
   final List<ForeshadowBundle> foreshadows;
 
+  /// 每日字数目标（0 = 未设置）
+  final int dailyGoal;
+
+  /// 事件时间线（章内事件按 chapterIndex 归位）
+  final List<EventBundle> events;
+
+  /// 情节线 + 每条线上的节拍
+  final List<PlotlineBundle> plotlines;
+
+  /// 码字日历：只有最近若干天有意义，导入时按「取较大值」合并
+  final List<DailyWordBundle> dailyWords;
+
   Map<String, dynamic> toJson() => {
         'syncId': syncId,
         'title': title,
         'genre': genre,
         'synopsis': synopsis,
         'wordGoal': wordGoal,
+        if (dailyGoal > 0) 'dailyGoal': dailyGoal,
         'updatedAt': updatedAt.toUtc().toIso8601String(),
         if (deletedAt != null) 'deletedAt': deletedAt!.toUtc().toIso8601String(),
         'chapters': [for (final chapter in chapters) chapter.toJson()],
         'entities': [for (final entity in entities) entity.toJson()],
         'relations': [for (final relation in relations) relation.toJson()],
         'foreshadows': [for (final item in foreshadows) item.toJson()],
+        if (events.isNotEmpty) 'events': [for (final item in events) item.toJson()],
+        if (plotlines.isNotEmpty) 'plotlines': [for (final item in plotlines) item.toJson()],
+        if (dailyWords.isNotEmpty) 'dailyWords': [for (final item in dailyWords) item.toJson()],
       };
 
   static ProjectBundle fromJson(Map<String, dynamic> json) => ProjectBundle(
@@ -125,6 +149,7 @@ class ProjectBundle {
         genre: '${json['genre'] ?? ''}',
         synopsis: '${json['synopsis'] ?? ''}',
         wordGoal: _int(json['wordGoal'], 0),
+        dailyGoal: _int(json['dailyGoal'], 0),
         updatedAt: DateTime.tryParse('${json['updatedAt'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0),
         deletedAt: json['deletedAt'] == null ? null : DateTime.tryParse('${json['deletedAt']}'),
         chapters: [
@@ -142,6 +167,18 @@ class ProjectBundle {
         foreshadows: [
           for (final raw in _list(json['foreshadows']))
             if (raw is Map) ForeshadowBundle.fromJson(raw.cast<String, dynamic>()),
+        ],
+        events: [
+          for (final raw in _list(json['events']))
+            if (raw is Map) EventBundle.fromJson(raw.cast<String, dynamic>()),
+        ],
+        plotlines: [
+          for (final raw in _list(json['plotlines']))
+            if (raw is Map) PlotlineBundle.fromJson(raw.cast<String, dynamic>()),
+        ],
+        dailyWords: [
+          for (final raw in _list(json['dailyWords']))
+            if (raw is Map) DailyWordBundle.fromJson(raw.cast<String, dynamic>()),
         ],
       );
 }
@@ -181,6 +218,9 @@ class ChapterBundle {
     required this.body,
     required this.status,
     required this.note,
+    this.scenes = const [],
+    this.versions = const [],
+    this.reviewIssues = const [],
   });
 
   final int index;
@@ -189,12 +229,25 @@ class ChapterBundle {
   final String status;
   final String note;
 
+  /// 场景卡：挂在章下，所以用章节序号（index）而不是本地 id 标识归属
+  final List<SceneBundle> scenes;
+
+  /// 最近的历史版本（只带最新的几条，避免同步文件无限膨胀）
+  final List<VersionBundle> versions;
+
+  /// AI 审校结果（含已勾掉的状态，这样换个设备也记得处理过）
+  final List<ReviewIssueBundle> reviewIssues;
+
   Map<String, dynamic> toJson() => {
         'index': index,
         'title': title,
         'status': status,
         'note': note,
         'body': body,
+        if (scenes.isNotEmpty) 'scenes': [for (final item in scenes) item.toJson()],
+        if (versions.isNotEmpty) 'versions': [for (final item in versions) item.toJson()],
+        if (reviewIssues.isNotEmpty)
+          'reviewIssues': [for (final item in reviewIssues) item.toJson()],
       };
 
   static ChapterBundle fromJson(Map<String, dynamic> json) => ChapterBundle(
@@ -203,6 +256,127 @@ class ChapterBundle {
         body: '${json['body'] ?? ''}',
         status: '${json['status'] ?? 'draft'}',
         note: '${json['note'] ?? ''}',
+        scenes: [
+          for (final raw in _list(json['scenes']))
+            if (raw is Map) SceneBundle.fromJson(raw.cast<String, dynamic>()),
+        ],
+        versions: [
+          for (final raw in _list(json['versions']))
+            if (raw is Map) VersionBundle.fromJson(raw.cast<String, dynamic>()),
+        ],
+        reviewIssues: [
+          for (final raw in _list(json['reviewIssues']))
+            if (raw is Map) ReviewIssueBundle.fromJson(raw.cast<String, dynamic>()),
+        ],
+      );
+}
+
+class SceneBundle {
+  const SceneBundle({
+    required this.title,
+    this.goal = '',
+    this.conflict = '',
+    this.outcome = '',
+    this.pov = '',
+    this.status = 'planned',
+    this.note = '',
+    this.sort = 0,
+  });
+
+  final String title;
+  final String goal;
+  final String conflict;
+  final String outcome;
+  final String pov;
+  final String status;
+  final String note;
+  final int sort;
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        if (goal.isNotEmpty) 'goal': goal,
+        if (conflict.isNotEmpty) 'conflict': conflict,
+        if (outcome.isNotEmpty) 'outcome': outcome,
+        if (pov.isNotEmpty) 'pov': pov,
+        'status': status,
+        if (note.isNotEmpty) 'note': note,
+        'sort': sort,
+      };
+
+  static SceneBundle fromJson(Map<String, dynamic> json) => SceneBundle(
+        title: '${json['title'] ?? '未命名场景'}',
+        goal: '${json['goal'] ?? ''}',
+        conflict: '${json['conflict'] ?? ''}',
+        outcome: '${json['outcome'] ?? ''}',
+        pov: '${json['pov'] ?? ''}',
+        status: '${json['status'] ?? 'planned'}',
+        note: '${json['note'] ?? ''}',
+        sort: _int(json['sort'], 0),
+      );
+}
+
+class VersionBundle {
+  const VersionBundle({
+    required this.body,
+    required this.wordCount,
+    required this.source,
+    required this.createdAt,
+  });
+
+  final String body;
+  final int wordCount;
+  final String source;
+  final DateTime createdAt;
+
+  Map<String, dynamic> toJson() => {
+        'body': body,
+        'wordCount': wordCount,
+        'source': source,
+        'createdAt': createdAt.toUtc().toIso8601String(),
+      };
+
+  static VersionBundle fromJson(Map<String, dynamic> json) => VersionBundle(
+        body: '${json['body'] ?? ''}',
+        wordCount: _int(json['wordCount'], 0),
+        source: '${json['source'] ?? 'manual'}',
+        createdAt: DateTime.tryParse('${json['createdAt'] ?? ''}') ??
+            DateTime.fromMillisecondsSinceEpoch(0),
+      );
+}
+
+class ReviewIssueBundle {
+  const ReviewIssueBundle({
+    required this.title,
+    this.detail = '',
+    this.severity = 'warning',
+    this.status = 'open',
+    this.fingerprint = '',
+    this.createdAt,
+  });
+
+  final String title;
+  final String detail;
+  final String severity;
+  final String status;
+  final String fingerprint;
+  final DateTime? createdAt;
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        if (detail.isNotEmpty) 'detail': detail,
+        'severity': severity,
+        'status': status,
+        if (fingerprint.isNotEmpty) 'fingerprint': fingerprint,
+        if (createdAt != null) 'createdAt': createdAt!.toUtc().toIso8601String(),
+      };
+
+  static ReviewIssueBundle fromJson(Map<String, dynamic> json) => ReviewIssueBundle(
+        title: '${json['title'] ?? ''}',
+        detail: '${json['detail'] ?? ''}',
+        severity: '${json['severity'] ?? 'warning'}',
+        status: '${json['status'] ?? 'open'}',
+        fingerprint: '${json['fingerprint'] ?? ''}',
+        createdAt: DateTime.tryParse('${json['createdAt'] ?? ''}'),
       );
 }
 
@@ -215,6 +389,8 @@ class EntityBundle {
     required this.importance,
     required this.status,
     required this.deathChapter,
+    this.tags = const [],
+    this.facts = const [],
   });
 
   final String name;
@@ -224,6 +400,8 @@ class EntityBundle {
   final int importance;
   final String status;
   final int? deathChapter;
+  final List<String> tags;
+  final List<FactBundle> facts;
 
   Map<String, dynamic> toJson() => {
         'name': name,
@@ -233,6 +411,8 @@ class EntityBundle {
         'importance': importance,
         'status': status,
         if (deathChapter != null) 'deathChapter': deathChapter,
+        if (tags.isNotEmpty) 'tags': tags,
+        if (facts.isNotEmpty) 'facts': [for (final item in facts) item.toJson()],
       };
 
   static EntityBundle fromJson(Map<String, dynamic> json) => EntityBundle(
@@ -245,6 +425,47 @@ class EntityBundle {
         importance: _int(json['importance'], 3),
         status: '${json['status'] ?? 'alive'}',
         deathChapter: json['deathChapter'] == null ? null : _int(json['deathChapter'], 0),
+        tags: [
+          for (final tag in _list(json['tags'])) '$tag'.trim(),
+        ].where((e) => e.isNotEmpty).toList(),
+        facts: [
+          for (final raw in _list(json['facts']))
+            if (raw is Map) FactBundle.fromJson(raw.cast<String, dynamic>()),
+        ],
+      );
+}
+
+class FactBundle {
+  const FactBundle({
+    required this.factKey,
+    this.valueText = '',
+    this.numericValue,
+    this.sinceChapter = 1,
+    this.note = '',
+  });
+
+  final String factKey;
+  final String valueText;
+  final double? numericValue;
+  final int sinceChapter;
+  final String note;
+
+  Map<String, dynamic> toJson() => {
+        'factKey': factKey,
+        if (valueText.isNotEmpty) 'valueText': valueText,
+        if (numericValue != null) 'numericValue': numericValue,
+        'sinceChapter': sinceChapter,
+        if (note.isNotEmpty) 'note': note,
+      };
+
+  static FactBundle fromJson(Map<String, dynamic> json) => FactBundle(
+        factKey: '${json['factKey'] ?? ''}',
+        valueText: '${json['valueText'] ?? ''}',
+        numericValue: json['numericValue'] == null
+            ? null
+            : double.tryParse('${json['numericValue']}'),
+        sinceChapter: _int(json['sinceChapter'], 1),
+        note: '${json['note'] ?? ''}',
       );
 }
 
@@ -289,24 +510,145 @@ class RelationBundle {
       );
 }
 
+class EventBundle {
+  const EventBundle({
+    required this.title,
+    this.chapterIndex,
+    this.detail = '',
+    this.participants = const [],
+    this.whenText = '',
+    this.kind = 'plot',
+    this.order = 0,
+  });
+
+  final String title;
+
+  /// 所属章节序号；null = 前史 / 设定类事件，不挂在具体章上
+  final int? chapterIndex;
+  final String detail;
+  final List<String> participants;
+  final String whenText;
+  final String kind;
+  final int order;
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        if (chapterIndex != null) 'chapterIndex': chapterIndex,
+        if (detail.isNotEmpty) 'detail': detail,
+        if (participants.isNotEmpty) 'participants': participants,
+        if (whenText.isNotEmpty) 'whenText': whenText,
+        'kind': kind,
+        'order': order,
+      };
+
+  static EventBundle fromJson(Map<String, dynamic> json) => EventBundle(
+        title: '${json['title'] ?? ''}',
+        chapterIndex: json['chapterIndex'] == null ? null : _int(json['chapterIndex'], 0),
+        detail: '${json['detail'] ?? ''}',
+        participants: [
+          for (final item in _list(json['participants'])) '$item'.trim(),
+        ].where((e) => e.isNotEmpty).toList(),
+        whenText: '${json['whenText'] ?? ''}',
+        kind: '${json['kind'] ?? 'plot'}',
+        order: _int(json['order'], 0),
+      );
+}
+
+class PlotlineBundle {
+  const PlotlineBundle({
+    required this.title,
+    this.color = '',
+    this.sort = 0,
+    this.beats = const [],
+  });
+
+  final String title;
+  final String color;
+  final int sort;
+  final List<BeatBundle> beats;
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        if (color.isNotEmpty) 'color': color,
+        'sort': sort,
+        if (beats.isNotEmpty) 'beats': [for (final item in beats) item.toJson()],
+      };
+
+  static PlotlineBundle fromJson(Map<String, dynamic> json) => PlotlineBundle(
+        title: '${json['title'] ?? '主线'}',
+        color: '${json['color'] ?? ''}',
+        sort: _int(json['sort'], 0),
+        beats: [
+          for (final raw in _list(json['beats']))
+            if (raw is Map) BeatBundle.fromJson(raw.cast<String, dynamic>()),
+        ],
+      );
+}
+
+class BeatBundle {
+  const BeatBundle({
+    required this.chapterIndex,
+    this.label = '',
+    this.kind = 'beat',
+    this.sort = 0,
+  });
+
+  final int chapterIndex;
+  final String label;
+  final String kind;
+  final int sort;
+
+  Map<String, dynamic> toJson() => {
+        'chapterIndex': chapterIndex,
+        if (label.isNotEmpty) 'label': label,
+        'kind': kind,
+        'sort': sort,
+      };
+
+  static BeatBundle fromJson(Map<String, dynamic> json) => BeatBundle(
+        chapterIndex: _int(json['chapterIndex'], 0),
+        label: '${json['label'] ?? ''}',
+        kind: '${json['kind'] ?? 'beat'}',
+        sort: _int(json['sort'], 0),
+      );
+}
+
+class DailyWordBundle {
+  const DailyWordBundle({required this.day, required this.words});
+
+  /// 'yyyy-MM-dd'
+  final String day;
+  final int words;
+
+  Map<String, dynamic> toJson() => {'day': day, 'words': words};
+
+  static DailyWordBundle fromJson(Map<String, dynamic> json) => DailyWordBundle(
+        day: '${json['day'] ?? ''}',
+        words: _int(json['words'], 0),
+      );
+}
+
 class ForeshadowBundle {
   const ForeshadowBundle({
     required this.hook,
     required this.plantedChapter,
     required this.resolvedChapter,
     required this.note,
+    this.status = 'open',
   });
 
   final String hook;
   final int plantedChapter;
   final int? resolvedChapter;
   final String note;
+  final String status;
 
   Map<String, dynamic> toJson() => {
         'hook': hook,
         'plantedChapter': plantedChapter,
         if (resolvedChapter != null) 'resolvedChapter': resolvedChapter,
         if (note.isNotEmpty) 'note': note,
+        if (status != 'open') 'status': status,
       };
 
   static ForeshadowBundle fromJson(Map<String, dynamic> json) => ForeshadowBundle(
@@ -314,6 +656,7 @@ class ForeshadowBundle {
         plantedChapter: _int(json['plantedChapter'], 1),
         resolvedChapter: json['resolvedChapter'] == null ? null : _int(json['resolvedChapter'], 0),
         note: '${json['note'] ?? ''}',
+        status: '${json['status'] ?? 'open'}',
       );
 }
 

@@ -28,7 +28,10 @@ class OverviewScreen extends ConsumerWidget {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final sortedChapters = [...chapters]..sort((a, b) => b.index.compareTo(a.index));
     final recent = sortedChapters.take(3).toList();
-    final openHooks = foreshadows.where((f) => f.resolvedChapter == null).take(4).toList();
+    final openHooks = foreshadows
+        .where((f) => f.resolvedChapter == null && f.status != 'abandoned')
+        .take(4)
+        .toList();
     final progress = project != null && project.wordGoal > 0 ? stats.wordCount / project.wordGoal : 0.0;
 
     return ListView(
@@ -107,6 +110,8 @@ class OverviewScreen extends ConsumerWidget {
           const SizedBox(height: 14),
           _StatsCard(stats: stats),
         ],
+        const SizedBox(height: 14),
+        _TodayCard(projectId: projectId),
         const SizedBox(height: 14),
         _SuggestionsCard(projectId: projectId),
         const SizedBox(height: 14),
@@ -358,6 +363,74 @@ class _StatsCard extends StatelessWidget {
               Expanded(child: StatBlock(value: '${stats.openForeshadows}', label: '未收伏笔')),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 概览上的「今天写了多少」。
+///
+/// 只读一小段日历：写作日更的本质是「今天还没动手」这件事，
+/// 看趋势交给专门的统计面板，这里给一眼就够。
+class _TodayCard extends ConsumerWidget {
+  const _TodayCard({required this.projectId});
+
+  final int projectId;
+
+  static String _dayKey(DateTime time) =>
+      '${time.year.toString().padLeft(4, '0')}-'
+      '${time.month.toString().padLeft(2, '0')}-'
+      '${time.day.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final words = ref.watch(dailyWordsProvider(projectId)).value ?? const <DailyWord>[];
+    final goal = ref.watch(projectProvider(projectId)).value?.dailyGoal ?? 0;
+    final byDay = {for (final item in words) item.day: item.words};
+    final now = DateTime.now();
+    final today = byDay[_dayKey(now)] ?? 0;
+    var week = 0;
+    for (var offset = 0; offset < 7; offset++) {
+      week += byDay[_dayKey(now.subtract(Duration(days: offset)))] ?? 0;
+    }
+    final progress = goal > 0 ? (today / goal).clamp(0.0, 1.0) : 0.0;
+
+    return SectionCard(
+      title: '今天',
+      subtitle: goal > 0
+          ? '日目标 ${formatCount(goal)} 字${today >= goal ? ' · 已达标' : ''}'
+          : '还没设日目标（在写作统计里设）',
+      action: TextButton(
+        onPressed: () => context.push('/p/$projectId/stats'),
+        child: const Text('统计 →'),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                formatCount(today),
+                style: context.texts.displaySmall?.copyWith(
+                  fontFamily: Serif.family,
+                  fontFamilyFallback: Serif.fallback,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text('字', style: context.texts.labelSmall),
+              ),
+              const Spacer(),
+              Text('近 7 日 ${formatCount(week)} 字', style: context.texts.labelSmall),
+            ],
+          ),
+          if (goal > 0) ...[
+            const SizedBox(height: 12),
+            ProgressLine(value: progress, height: 5),
+          ],
         ],
       ),
     );

@@ -43,14 +43,12 @@ class FakeGitHub {
   Future<void> _handle(HttpRequest request) async {
     final path = request.uri.path;
     final method = request.method;
-    Object? body;
     Map<String, dynamic> json = const {};
     if (method != 'GET') {
       final text = await utf8.decoder.bind(request).join();
       if (text.isNotEmpty) {
         final decoded = jsonDecode(text);
         if (decoded is Map) json = decoded.cast<String, dynamic>();
-        body = decoded;
       }
     }
 

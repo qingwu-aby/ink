@@ -7,6 +7,7 @@ import '../../core/widgets/common.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/taxonomy.dart';
 import '../../providers.dart';
+import '../editor/chapter_ux_helpers.dart';
 
 /// 实体速览：图谱点节点、正文点名字都落到这里。
 Future<void> showEntityPeek(
@@ -22,6 +23,69 @@ Future<void> showEntityPeek(
   );
 }
 
+/// 快速改标签：逗号分隔的文本 ←→ 库里的 JSON 数组。
+Future<void> _editTags(
+    BuildContext context, WidgetRef ref, Entity entity) async {
+  final tags = await showDialog<List<String>>(
+    context: context,
+    builder: (context) => _TagEditorDialog(initial: parseTagText(entity.tags)),
+  );
+  if (tags == null) return;
+  await ref.read(databaseProvider).updateEntity(
+        entity.copyWith(tags: encodeTagText(tags)),
+      );
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(const SnackBar(content: Text('标签已保存')));
+}
+
+class _TagEditorDialog extends StatefulWidget {
+  const _TagEditorDialog({required this.initial});
+
+  final List<String> initial;
+
+  @override
+  State<_TagEditorDialog> createState() => _TagEditorDialogState();
+}
+
+class _TagEditorDialogState extends State<_TagEditorDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initial.join('，'));
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('编辑标签'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        minLines: 1,
+        maxLines: 4,
+        decoration: const InputDecoration(
+          labelText: '标签',
+          helperText: '用逗号分隔，例：主角，暗线，城府深',
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(
+          onPressed: () =>
+              Navigator.pop(context, parseTagText(_controller.text)),
+          child: const Text('保存'),
+        ),
+      ],
+    );
+  }
+}
+
 class _EntityPeek extends ConsumerWidget {
   const _EntityPeek({required this.projectId, required this.entityId});
 
@@ -30,9 +94,12 @@ class _EntityPeek extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final entities = ref.watch(entitiesProvider(projectId)).value ?? const <Entity>[];
-    final relations = ref.watch(relationsProvider(projectId)).value ?? const <Relation>[];
-    final mentions = ref.watch(mentionsProvider(projectId)).value ?? const <Mention>[];
+    final entities =
+        ref.watch(entitiesProvider(projectId)).value ?? const <Entity>[];
+    final relations =
+        ref.watch(relationsProvider(projectId)).value ?? const <Relation>[];
+    final mentions =
+        ref.watch(mentionsProvider(projectId)).value ?? const <Mention>[];
 
     Entity? entity;
     for (final candidate in entities) {
@@ -42,10 +109,13 @@ class _EntityPeek extends ConsumerWidget {
       }
     }
     if (entity == null) {
-      return const SizedBox(height: 180, child: Center(child: Text('这条记录已经不在了')));
+      return const SizedBox(
+          height: 180, child: Center(child: Text('这条记录已经不在了')));
     }
 
     final byId = <int, Entity>{for (final e in entities) e.id: e};
+    // 闭包里会丢类型提升，先落一个非空引用给标签编辑按钮用
+    final current = entity;
     final kind = EntityKind.parse(entity.kind);
     final related = relations
         .where((r) => r.fromId == entityId || r.toId == entityId)
@@ -85,7 +155,8 @@ class _EntityPeek extends ConsumerWidget {
                           else if (entity.status == 'unknown')
                             const TagPill(label: '下落不明', color: Mo.gold),
                           TagPill(
-                            label: '正文 ${myMentions.length} 次 · $chapterCount 章',
+                            label:
+                                '正文 ${myMentions.length} 次 · $chapterCount 章',
                             icon: Icons.notes_outlined,
                           ),
                         ],
@@ -97,8 +168,35 @@ class _EntityPeek extends ConsumerWidget {
             ),
             if (entity.summary.isNotEmpty) ...[
               const SizedBox(height: 16),
-              Text(entity.summary, style: context.texts.bodyLarge?.copyWith(height: 1.72)),
+              Text(entity.summary,
+                  style: context.texts.bodyLarge?.copyWith(height: 1.72)),
             ],
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Text('标签', style: context.texts.titleMedium),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: () => _editTags(context, ref, current),
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  label: const Text('编辑'),
+                ),
+              ],
+            ),
+            if (parseTagText(entity.tags).isEmpty)
+              Text(
+                '还没有标签。用「主角」「反派」「暗线」这类标记归类，比只靠备注好找。',
+                style: context.texts.bodySmall,
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final tag in parseTagText(entity.tags))
+                    TagPill(label: tag, color: Mo.jade),
+                ],
+              ),
             const SizedBox(height: 20),
             Row(
               children: [
@@ -117,7 +215,9 @@ class _EntityPeek extends ConsumerWidget {
                   child: _RelationRow(
                     relation: relation,
                     selfId: entityId,
-                    other: byId[relation.fromId == entityId ? relation.toId : relation.fromId],
+                    other: byId[relation.fromId == entityId
+                        ? relation.toId
+                        : relation.fromId],
                   ),
                 ),
             const SizedBox(height: 14),
@@ -137,7 +237,8 @@ class _EntityPeek extends ConsumerWidget {
 }
 
 class _RelationRow extends StatelessWidget {
-  const _RelationRow({required this.relation, required this.selfId, this.other});
+  const _RelationRow(
+      {required this.relation, required this.selfId, this.other});
 
   final Relation relation;
   final int selfId;
@@ -160,7 +261,9 @@ class _RelationRow extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            kind.symmetric ? Icons.swap_horiz : (outgoing ? Icons.east : Icons.west),
+            kind.symmetric
+                ? Icons.swap_horiz
+                : (outgoing ? Icons.east : Icons.west),
             size: 15,
             color: context.muted,
           ),
@@ -172,7 +275,8 @@ class _RelationRow extends StatelessWidget {
               other?.name ?? '（已删除）',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: context.texts.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface),
+              style: context.texts.bodyMedium
+                  ?.copyWith(color: Theme.of(context).colorScheme.onSurface),
             ),
           ),
           Text(span, style: context.texts.labelSmall),

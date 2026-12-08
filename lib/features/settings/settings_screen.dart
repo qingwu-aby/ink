@@ -84,7 +84,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     child: _Choice(
                       label: mode.$2,
                       selected: themeMode == mode.$1,
-                      onTap: () => ref.read(themeModeProvider.notifier).set(mode.$1),
+                      onTap: () =>
+                          ref.read(themeModeProvider.notifier).set(mode.$1),
                     ),
                   ),
               ],
@@ -102,7 +103,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   value: _enabled,
                   onChanged: (value) => setState(() => _enabled = value),
                   title: Text('启用 AI 助手', style: context.texts.titleMedium),
-                  subtitle: Text('API Key 只存在本机钥匙串里', style: context.texts.labelSmall),
+                  subtitle: Text('API Key 只存在本机钥匙串里',
+                      style: context.texts.labelSmall),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -128,9 +130,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   controller: _baseUrl,
                   decoration: InputDecoration(
                     labelText: 'Base URL',
-                    hintText: LlmConfig.presets[_provider]?.baseUrl.isNotEmpty == true
-                        ? LlmConfig.presets[_provider]!.baseUrl
-                        : 'https://your-gateway/v1',
+                    hintText:
+                        LlmConfig.presets[_provider]?.baseUrl.isNotEmpty == true
+                            ? LlmConfig.presets[_provider]!.baseUrl
+                            : 'https://your-gateway/v1',
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -138,7 +141,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   controller: _model,
                   decoration: InputDecoration(
                     labelText: '模型',
-                    hintText: LlmConfig.presets[_provider]?.defaultModel ?? 'model-id',
+                    hintText: LlmConfig.presets[_provider]?.defaultModel ??
+                        'model-id',
                   ),
                 ),
                 if (_models.isNotEmpty) ...[
@@ -161,16 +165,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               ? const SizedBox(
                                   width: 14,
                                   height: 14,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
                                 )
                               : const Icon(Icons.refresh, size: 16),
-                          label: const Text('刷新列表', style: TextStyle(fontSize: 12)),
+                          label: const Text('刷新列表',
+                              style: TextStyle(fontSize: 12)),
                         ),
                         TextButton.icon(
                           onPressed: _allModels.isEmpty ? null : _pickModel,
                           icon: const Icon(Icons.list_alt, size: 16),
                           label: Text(
-                            _allModels.isEmpty ? '全部模型' : '全部模型（${_allModels.length}）',
+                            _allModels.isEmpty
+                                ? '全部模型'
+                                : '全部模型（${_allModels.length}）',
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
@@ -182,8 +190,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const SizedBox(height: 6),
                   Text(
                     '这是免费模型：网关只允许在 opencode 内部调用，外部客户端会被拒（402/403）。换成付费模型即可。',
-                    style: context.texts.labelSmall
-                        ?.copyWith(color: Theme.of(context).colorScheme.error, height: 1.5),
+                    style: context.texts.labelSmall?.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                        height: 1.5),
                   ),
                 ],
                 const SizedBox(height: 10),
@@ -210,7 +219,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ? const SizedBox(
                                 width: 16,
                                 height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
                               )
                             : const Text('测试连接'),
                       ),
@@ -239,7 +249,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.sync_outlined, size: 20),
               title: Text('GitHub 同步', style: context.texts.titleMedium),
-              subtitle: Text('仓库地址由你填，Token 只存本机', style: context.texts.labelSmall),
+              subtitle:
+                  Text('仓库地址由你填，Token 只存本机', style: context.texts.labelSmall),
               trailing: const Icon(Icons.chevron_right, size: 18),
               onTap: () => context.push('/settings/sync'),
             ),
@@ -251,17 +262,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               children: [
                 ListTile(
                   contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.settings_backup_restore, size: 20),
+                  title: Text('备份与恢复', style: context.texts.titleMedium),
+                  subtitle: Text('整库导出成一个 zip，换设备或重装前先备份一次',
+                      style: context.texts.labelSmall),
+                  trailing: const Icon(Icons.chevron_right, size: 18),
+                  onTap: () => context.push('/settings/backup'),
+                ),
+                Divider(color: context.border),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.delete_outline, size: 20),
                   title: Text('回收站', style: context.texts.titleMedium),
-                  subtitle: Text('删掉的作品留 30 天，误删能捞回来', style: context.texts.labelSmall),
+                  subtitle: Text('删掉的作品留 30 天，误删能捞回来',
+                      style: context.texts.labelSmall),
                   trailing: const Icon(Icons.chevron_right, size: 18),
                   onTap: () => context.push('/settings/trash'),
                 ),
                 Divider(color: context.border),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text('重建示例项目《${DemoSeed.projectTitle}》', style: context.texts.titleMedium),
-                  subtitle: Text('删掉旧的示例，重新铺一份带图谱和正文的演示数据', style: context.texts.labelSmall),
+                  title: Text('重建示例项目《${DemoSeed.projectTitle}》',
+                      style: context.texts.titleMedium),
+                  subtitle: Text('删掉旧的示例，重新铺一份带图谱和正文的演示数据',
+                      style: context.texts.labelSmall),
                   trailing: const Icon(Icons.refresh, size: 18),
                   onTap: _reseed,
                 ),
@@ -270,9 +294,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     '清空所有作品',
-                    style: context.texts.titleMedium?.copyWith(color: Theme.of(context).colorScheme.error),
+                    style: context.texts.titleMedium
+                        ?.copyWith(color: Theme.of(context).colorScheme.error),
                   ),
-                  subtitle: Text('本机数据全部删除，不可恢复', style: context.texts.labelSmall),
+                  subtitle:
+                      Text('本机数据全部删除，不可恢复', style: context.texts.labelSmall),
                   trailing: const Icon(Icons.delete_forever_outlined, size: 18),
                   onTap: _wipe,
                 ),
@@ -318,9 +344,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       model: _model.text.trim(),
       apiKey: _key.text.trim(),
     );
-    await ref.read(aiConfigProvider.notifier).save(AiConfigState(enabled: _enabled, config: config));
+    await ref
+        .read(aiConfigProvider.notifier)
+        .save(AiConfigState(enabled: _enabled, config: config));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已保存')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已保存')));
   }
 
   /// 全部模型选择器：带搜索，右侧标注该模型走的协议族。
@@ -340,7 +369,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (url == null) return;
     setState(() => _refreshingModels = true);
     try {
-      final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
+      final response =
+          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
       if (response.statusCode != 200) {
         throw LlmException('拉取模型列表失败（HTTP ${response.statusCode}）');
       }
@@ -356,7 +386,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$error')));
     } finally {
       if (mounted) setState(() => _refreshingModels = false);
     }
@@ -374,7 +405,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       apiKey: _key.text.trim(),
     );
     try {
-      final resolved = await ref.read(aiConfigProvider.notifier).resolve(config);
+      final resolved =
+          await ref.read(aiConfigProvider.notifier).resolve(config);
       await LlmClient(resolved).extract(
         text: '沈砚之推开听雨楼的门，苏鸢正在算账。',
         knownNames: const [],
@@ -402,7 +434,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
     await DemoSeed.ensure(db);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('示例项目已重建')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('示例项目已重建')));
     context.go('/');
   }
 
@@ -413,10 +446,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         title: const Text('清空所有作品？'),
         content: const Text('作品、章节、实体、关系全部删除，且无法恢复。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消')),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error),
             child: const Text('全部删除'),
           ),
         ],
@@ -436,7 +472,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 }
 
 class _Choice extends StatelessWidget {
-  const _Choice({required this.label, required this.selected, required this.onTap});
+  const _Choice(
+      {required this.label, required this.selected, required this.onTap});
 
   final String label;
   final bool selected;
@@ -452,7 +489,8 @@ class _Choice extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? base.withValues(alpha: 0.13) : context.sunken,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: selected ? base.withValues(alpha: 0.42) : context.border),
+          border: Border.all(
+              color: selected ? base.withValues(alpha: 0.42) : context.border),
         ),
         child: Text(
           label,
@@ -525,16 +563,20 @@ class _ModelPickerState extends State<_ModelPicker> {
                   dense: true,
                   title: Text(model.id, style: context.texts.bodyMedium),
                   subtitle: Text(
-                    model.isFree ? '${model.name} · 免费，仅 opencode 内可用' : model.name,
+                    model.isFree
+                        ? '${model.name} · 免费，仅 opencode 内可用'
+                        : model.name,
                     style: context.texts.labelSmall,
                   ),
                   trailing: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: context.sunken,
                       borderRadius: BorderRadius.circular(Radii.xs),
                     ),
-                    child: Text(_label(model.api), style: const TextStyle(fontSize: 10.5)),
+                    child: Text(_label(model.api),
+                        style: const TextStyle(fontSize: 10.5)),
                   ),
                   onTap: () => Navigator.of(context).pop(model),
                 );

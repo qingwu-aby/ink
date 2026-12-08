@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/theme/palette.dart';
 import '../../data/db/app_database.dart';
-import '../../core/widgets/common.dart';
 import '../../domain/import/chapter_splitter.dart';
 import '../../domain/llm/llm_client.dart';
 import '../../domain/text/entity_matcher.dart';
@@ -37,7 +37,8 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
   void _accept(String text, String source) {
     final drafts = ChapterSplitter.split(text);
     if (drafts.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('没读出任何内容')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('没读出任何内容')));
       return;
     }
     setState(() {
@@ -60,7 +61,8 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       _accept(text, file.name);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('读文件失败：$error')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('读文件失败：$error')));
     }
   }
 
@@ -90,7 +92,8 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
           onPressed: _pickFile,
           icon: const Icon(Icons.folder_open_outlined, size: 18),
           label: const Text('选择文件'),
-          style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 48)),
+          style: OutlinedButton.styleFrom(
+              minimumSize: const Size(double.infinity, 48)),
         ),
         const SizedBox(height: 20),
         Row(
@@ -128,7 +131,8 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
             ),
             child: Row(
               children: [
-                Icon(Icons.auto_awesome_outlined, size: 18, color: context.muted),
+                Icon(Icons.auto_awesome_outlined,
+                    size: 18, color: context.muted),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -187,7 +191,8 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
                     color: context.surface,
                     borderRadius: BorderRadius.circular(Radii.sm),
@@ -197,7 +202,8 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                     children: [
                       SizedBox(
                         width: 22,
-                        child: Text('${index}', style: context.texts.labelMedium),
+                        child:
+                            Text('${index}', style: context.texts.labelMedium),
                       ),
                       Expanded(
                         child: Column(
@@ -237,21 +243,26 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                 if (aiReady)
                   CheckboxListTile(
                     value: _withAi,
-                    onChanged: (value) => setState(() => _withAi = value ?? false),
+                    onChanged: (value) =>
+                        setState(() => _withAi = value ?? false),
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     controlAffinity: ListTileControlAffinity.leading,
-                    title: Text('导入后让 AI 抽取人物与关系', style: context.texts.bodySmall),
+                    title:
+                        Text('导入后让 AI 抽取人物与关系', style: context.texts.bodySmall),
                   ),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: _busy ? null : () => _doImport(withAi: _withAi && aiReady),
+                    onPressed: _busy
+                        ? null
+                        : () => _doImport(withAi: _withAi && aiReady),
                     child: _busy
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white),
                           )
                         : Text('导入 ${drafts.length} 章'),
                   ),
@@ -270,12 +281,14 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     setState(() => _busy = true);
 
     final db = ref.read(databaseProvider);
+    final createdIds = <int>[];
     for (final draft in drafts) {
       final id = await db.createChapter(
         projectId: widget.projectId,
         title: draft.title,
         body: draft.body,
       );
+      createdIds.add(id);
       final entities = await db.entitiesOf(widget.projectId);
       if (entities.isNotEmpty) {
         await db.replaceMentions(id, EntityMatcher(entities).scan(draft.body));
@@ -287,16 +300,21 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
 
     if (withAi) {
       final ai = ref.read(aiConfigProvider).value;
-      if (ai != null) {
+      if (ai != null && ai.enabled && ai.config.isReady) {
         final text = drafts.map((d) => d.body).join('\n\n');
-        final entities = await ref.read(databaseProvider).entitiesOf(widget.projectId);
+        final entities =
+            await ref.read(databaseProvider).entitiesOf(widget.projectId);
+        if (!mounted) return;
         showDialog<void>(
           context: context,
           barrierDismissible: false,
           builder: (_) => const AlertDialog(
             content: Row(
               children: [
-                SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2)),
                 SizedBox(width: 16),
                 Expanded(child: Text('正在读稿，抽人物与关系…')),
               ],
@@ -309,13 +327,19 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
             knownNames: entities.map((e) => e.name).toList(),
             projectTitle: '旧稿',
           );
+          final candidateDrafts = _candidateDrafts(result);
+          final chapterId = createdIds.isEmpty ? null : createdIds.first;
+          if (chapterId != null && candidateDrafts.isNotEmpty) {
+            await ref.read(databaseProvider).replaceCandidates(
+                  projectId: widget.projectId,
+                  chapterId: chapterId,
+                  drafts: candidateDrafts,
+                );
+          }
           if (!mounted) return;
           Navigator.of(context).pop();
-          await showExtractionReview(
-            context,
-            projectId: widget.projectId,
-            extraction: result,
-          );
+          final navigated = await _afterExtraction(candidateDrafts.length);
+          if (navigated) return;
         } catch (error) {
           if (!mounted) return;
           Navigator.of(context).pop();
@@ -329,238 +353,69 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     if (!mounted) return;
     Navigator.of(context).pop();
   }
-}
 
-/// AI 抽取结果的人工复核面板。
-Future<void> showExtractionReview(
-  BuildContext context, {
-  required int projectId,
-  required AiExtraction extraction,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => _ExtractionReview(projectId: projectId, extraction: extraction),
-  );
-}
-
-class _ExtractionReview extends ConsumerStatefulWidget {
-  const _ExtractionReview({required this.projectId, required this.extraction});
-
-  final int projectId;
-  final AiExtraction extraction;
-
-  @override
-  ConsumerState<_ExtractionReview> createState() => _ExtractionReviewState();
-}
-
-class _ExtractionReviewState extends ConsumerState<_ExtractionReview> {
-  final _pickedEntities = <int>{};
-  final _pickedRelations = <int>{};
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    for (var i = 0; i < widget.extraction.entities.length; i++) {
-      _pickedEntities.add(i);
+  /// AI 抽取结果 → 待确认候选（不直接写图谱，等作者逐条确认）。
+  List<ExtractionCandidateDraft> _candidateDrafts(AiExtraction extraction) {
+    final drafts = <ExtractionCandidateDraft>[];
+    for (final entity in extraction.entities) {
+      drafts.add(
+        ExtractionCandidateDraft(
+          kind: 'entity',
+          payload: {
+            'name': entity.name,
+            'kind': entity.kind.key,
+            'aliases': entity.aliases,
+            'summary': entity.summary,
+          },
+        ),
+      );
     }
-    for (var i = 0; i < widget.extraction.relations.length; i++) {
-      _pickedRelations.add(i);
+    for (final relation in extraction.relations) {
+      drafts.add(
+        ExtractionCandidateDraft(
+          kind: 'relation',
+          payload: {
+            'from': relation.from,
+            'to': relation.to,
+            'kind': relation.kind,
+            'evidence': relation.note,
+          },
+          evidence: relation.note,
+        ),
+      );
     }
+    return drafts;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final extraction = widget.extraction;
-    final existing = ref.watch(entitiesProvider(widget.projectId)).value ?? const [];
-
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.75,
-      maxChildSize: 0.95,
-      builder: (context, controller) => Column(
-        children: [
-          Expanded(
-            child: ListView(
-              controller: controller,
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-              children: [
-                Text('AI 抽出来的东西', style: context.texts.headlineSmall),
-                const SizedBox(height: 4),
-                Text(
-                  '它只是读了正文的字面。确认后再写进图谱，误判的自己划掉。',
-                  style: context.texts.bodySmall,
-                ),
-                const SizedBox(height: 16),
-                Text('实体 ${extraction.entities.length}', style: context.texts.titleMedium),
-                const SizedBox(height: 6),
-                for (var i = 0; i < extraction.entities.length; i++)
-                  _PickTile(
-                    selected: _pickedEntities.contains(i),
-                    title: extraction.entities[i].name,
-                    subtitle: extraction.entities[i].summary,
-                    badge: extraction.entities[i].kind.label,
-                    onChanged: (value) => setState(() {
-                      if (value) {
-                        _pickedEntities.add(i);
-                      } else {
-                        _pickedEntities.remove(i);
-                      }
-                    }),
-                  ),
-                if (extraction.relations.isNotEmpty) ...[
-                  const SizedBox(height: 18),
-                  Text('关系 ${extraction.relations.length}', style: context.texts.titleMedium),
-                  const SizedBox(height: 6),
-                  for (var i = 0; i < extraction.relations.length; i++)
-                    _PickTile(
-                      selected: _pickedRelations.contains(i),
-                      title: '${extraction.relations[i].from} → ${extraction.relations[i].to}',
-                      subtitle: extraction.relations[i].note,
-                      badge: extraction.relations[i].kind,
-                      onChanged: (value) => setState(() {
-                        if (value) {
-                          _pickedRelations.add(i);
-                        } else {
-                          _pickedRelations.remove(i);
-                        }
-                      }),
-                    ),
-                ],
-                if (existing.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text(
-                    '已有 ${existing.length} 个实体，重名的会自动跳过。',
-                    style: context.texts.labelSmall,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-            decoration: BoxDecoration(
-              color: context.surface,
-              border: Border(top: BorderSide(color: context.border)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: Row(
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('全部不要'),
-                  ),
-                  const Spacer(),
-                  FilledButton(
-                    onPressed: _saving ? null : () => _commit(existing),
-                    child: Text('写入 ${_pickedEntities.length + _pickedRelations.length} 条'),
-                  ),
-                ],
-              ),
-            ),
-          ),
+  /// 抽取后的收尾提示。返回 true 表示已经跳去候选页，调用方不必再 pop。
+  Future<bool> _afterExtraction(int count) async {
+    if (count == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('AI 没有从这份稿子里抽出新的人物或关系')),
+      );
+      return false;
+    }
+    final navigated = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('抽取完成'),
+        content: Text('已生成 $count 条待确认候选。它们不会直接写进图谱——'
+            '到候选页逐条接受或拒绝，误判的当场去掉。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('稍后处理')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('去看候选')),
         ],
       ),
     );
-  }
-
-  Future<void> _commit(List<Entity> existing) async {
-    setState(() => _saving = true);
-    final db = ref.read(databaseProvider);
-    final nameToId = <String, int>{};
-    for (final entity in existing) {
-      nameToId[entity.name.toLowerCase()] = entity.id;
+    if (!mounted) return false;
+    if (navigated == true) {
+      context.go('/p/${widget.projectId}/candidates');
+      return true;
     }
-
-    for (var i = 0; i < widget.extraction.entities.length; i++) {
-      if (!_pickedEntities.contains(i)) continue;
-      final draft = widget.extraction.entities[i];
-      final key = draft.name.toLowerCase();
-      if (nameToId.containsKey(key)) continue;
-      final id = await db.createEntity(
-        projectId: widget.projectId,
-        name: draft.name,
-        kind: draft.kind.key,
-        aliases: draft.aliases,
-        summary: draft.summary,
-        importance: 3,
-      );
-      nameToId[key] = id;
-    }
-
-    for (var i = 0; i < widget.extraction.relations.length; i++) {
-      if (!_pickedRelations.contains(i)) continue;
-      final draft = widget.extraction.relations[i];
-      final from = nameToId[draft.from.toLowerCase()];
-      final to = nameToId[draft.to.toLowerCase()];
-      if (from == null || to == null || from == to) continue;
-      await db.upsertRelation(
-        projectId: widget.projectId,
-        fromId: from,
-        toId: to,
-        kind: draft.kind,
-        note: draft.note,
-      );
-    }
-
-    if (!mounted) return;
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已写入 ${_pickedEntities.length} 个实体、${_pickedRelations.length} 条关系')),
-    );
-  }
-}
-
-class _PickTile extends StatelessWidget {
-  const _PickTile({
-    required this.selected,
-    required this.title,
-    required this.subtitle,
-    required this.badge,
-    required this.onChanged,
-  });
-
-  final bool selected;
-  final String title;
-  final String subtitle;
-  final String badge;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(
-        color: selected ? context.sunken : Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.sm),
-        border: Border.all(color: context.border),
-      ),
-      child: CheckboxListTile(
-        value: selected,
-        onChanged: (value) => onChanged(value ?? false),
-        dense: true,
-        controlAffinity: ListTileControlAffinity.leading,
-        title: Row(
-          children: [
-            Flexible(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.texts.bodyLarge,
-              ),
-            ),
-            const SizedBox(width: 8),
-            TagPill(label: badge),
-          ],
-        ),
-        subtitle: subtitle.isEmpty
-            ? null
-            : Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall),
-      ),
-    );
+    return false;
   }
 }

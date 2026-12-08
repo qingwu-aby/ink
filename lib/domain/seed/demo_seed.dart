@@ -163,6 +163,183 @@ abstract final class DemoSeed {
       note: '铁衣卫的刀不该有的字',
     );
 
+    // ── 结构化写作数据：让白模、矩阵、时间线、统计一上手就有东西可看 ──
+
+    final chaptersByIndex = <int, int>{1: ch1, 2: ch2, 3: ch3};
+
+    Future<void> scene(
+      int chapterIndex,
+      String title, {
+      String goal = '',
+      String conflict = '',
+      String outcome = '',
+      String pov = '',
+      String status = 'written',
+    }) =>
+        db.createScene(
+          projectId: pid,
+          chapterId: chaptersByIndex[chapterIndex]!,
+          title: title,
+          goal: goal,
+          conflict: conflict,
+          outcome: outcome,
+          pov: pov,
+          status: status,
+        );
+
+    await scene(1, '听雨楼上的对视',
+        goal: '沈砚之想弄清顾楼主为何要他今夜别回去',
+        conflict: '苏鸢只肯说半句，账册上又错了一笔',
+        outcome: '两人第一次照面，腕上旧疤被看见',
+        pov: '沈砚之');
+    await scene(1, '半页旧诏',
+        goal: '让读者知道主角身上有一件要命的东西',
+        conflict: '他自己也记不全那三个字',
+        outcome: '旧诏被重新藏好，埋下第一根线',
+        pov: '沈砚之');
+    await scene(2, '城南药铺',
+        goal: '白芷劝他烧掉旧诏',
+        conflict: '师姐的关心和警告是同一件事',
+        outcome: '旧诏没烧，师姐的立场存疑',
+        pov: '沈砚之');
+    await scene(2, '后巷里的死人',
+        goal: '把案子推到主角面前',
+        conflict: '死的是昨晚还在跟他争铜钱的人',
+        outcome: '裴无咎亲自来请他去认人',
+        pov: '沈砚之');
+    await scene(3, '死人端来一壶热酒',
+        goal: '制造「记忆与现实对不上」的第一次正面冲击',
+        conflict: '手是热的、酒气是真的，可他明明见过尸首',
+        outcome: '苏鸢让他先记、别问',
+        pov: '沈砚之');
+    await scene(3, '刀背上的字',
+        goal: '把断水刀和旧诏上的三个字连起来',
+        conflict: '裴无咎拔刀不是为了杀人',
+        outcome: '沈砚之意识到苏鸢在等他听全那三个字',
+        pov: '沈砚之',
+        status: 'planned');
+
+    final mainLine = await db.createPlotline(projectId: pid, title: '旧诏与十年前的火', color: 'amber');
+    final loveLine = await db.createPlotline(projectId: pid, title: '沈砚之 × 苏鸢', color: 'rose');
+    final spyLine = await db.createPlotline(projectId: pid, title: '苏鸢的暗桩身份', color: 'indigo');
+    await db.upsertBeat(
+      plotlineId: mainLine,
+      projectId: pid,
+      chapterId: ch1,
+      label: '旧诏露面',
+      kind: 'reveal',
+    );
+    await db.upsertBeat(
+      plotlineId: mainLine,
+      projectId: pid,
+      chapterId: ch2,
+      label: '旧案被重新提起',
+      kind: 'beat',
+    );
+    await db.upsertBeat(
+      plotlineId: mainLine,
+      projectId: pid,
+      chapterId: ch3,
+      label: '刀背上的字',
+      kind: 'twist',
+    );
+    await db.upsertBeat(
+      plotlineId: loveLine,
+      projectId: pid,
+      chapterId: ch1,
+      label: '第一次照面',
+      kind: 'beat',
+    );
+    await db.upsertBeat(
+      plotlineId: loveLine,
+      projectId: pid,
+      chapterId: ch3,
+      label: '并肩站着的那一下',
+      kind: 'beat',
+    );
+    await db.upsertBeat(
+      plotlineId: spyLine,
+      projectId: pid,
+      chapterId: ch2,
+      label: '她腕上的疤',
+      kind: 'beat',
+    );
+
+    await db.createEvent(
+      projectId: pid,
+      title: '十年前的那场大火',
+      detail: '半座城被烧成白天，沈砚之的父亲死在那一夜，他此后什么都听不见。',
+      participants: ['沈砚之', '裴无咎', '柳三娘'],
+      whenText: '十年前 · 冬',
+      kind: 'backstory',
+    );
+    await db.createEvent(
+      projectId: pid,
+      chapterId: ch2,
+      title: '老周死于后巷',
+      detail: '手里还攥着那枚铜钱，死得很安静。',
+      participants: ['老周', '沈砚之', '裴无咎'],
+      whenText: '雨夜 · 天快亮',
+    );
+    await db.createEvent(
+      projectId: pid,
+      chapterId: ch3,
+      title: '断水刀背的字被看见',
+      detail: '那个字和旧诏上残存的三个字之一是同一个。',
+      participants: ['裴无咎', '沈砚之', '苏鸢'],
+      whenText: '次日 · 铁衣卫围巷',
+    );
+
+    await db.upsertFact(
+      projectId: pid,
+      entityId: shen,
+      factKey: '年龄',
+      valueText: '22',
+      numericValue: 22,
+      sinceChapter: 1,
+    );
+    await db.upsertFact(
+      projectId: pid,
+      entityId: su,
+      factKey: '暗桩年限',
+      valueText: '6 年',
+      numericValue: 6,
+      sinceChapter: 1,
+      note: '顾长风并不知道这件事',
+    );
+    await db.upsertFact(
+      projectId: pid,
+      entityId: pei,
+      factKey: '品级',
+      valueText: '正三品指挥使',
+      sinceChapter: 1,
+    );
+
+    await db.setForeshadowStatus(
+      (await db.foreshadowsOf(pid)).firstWhere((item) => item.hook.contains('苏鸢')).id,
+      'resolved',
+    );
+    await db.setDailyGoal(pid, 1500);
+
+    // 留两版历史，让「版本回溯」有东西可回
+    final ch3Row = await db.getChapter(ch3);
+    if (ch3Row != null) {
+      await db.recordChapterVersion(
+        chapterId: ch3,
+        projectId: pid,
+        body: '${ch3Row.body}\n\n（初稿到这里收得太急，后来补了刀背上那个字。）',
+        source: 'manual',
+      );
+    }
+
+    // 码字日历：铺最近 45 天，断更的日子留 0，热力图才看得出节奏
+    final pattern = [0, 1200, 800, 0, 1600, 900, 0, 0, 1400, 1100, 0, 700];
+    for (var i = 44; i >= 0; i--) {
+      final words = pattern[i % pattern.length];
+      if (words == 0) continue;
+      await db.bumpDailyWords(pid, words, at: DateTime.now().subtract(Duration(days: i)));
+    }
+
     // 正文索引：把实体提及写进库，图谱的「出现次数」才有数据
     final entities = await db.entitiesOf(pid);
     final matcher = EntityMatcher(entities);

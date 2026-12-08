@@ -243,9 +243,66 @@ lib/
 
 - **不做**云同步、账号、协作（第一版）
 - **不做**富文本（Markdown 语法即可），长文性能优先
-- **不做** docx / epub 排版导出：作者最终会去专门的排版工具，这里只保证"东西带得走"
+- docx / epub 只做到"能交稿"，**不做**印刷级排版（页边距、分栏、脚注、图片环绕仍交给专业排版工具）——v1.1 已补基础导出
 - **不做**实时协作同步：GitHub 仓库是文件级同步，够一个人三台设备用，不做多端光标级协同
 - **不做**章级冲突合并：冲突时较新的项目整体胜出，并明确告知
 - 回收站不做"每章回收"：颗粒度是整本书，章级删除仍要重新写
 - **AI 抽取是实验特性**，默认关闭，失败不影响主流程
 - 中文分词不做，用**别名全量匹配**（自带词典 = 实体表），命中率高且完全可控
+- 场景 / 节拍 / 事件都靠手登记，不做"从正文自动识别场景"：识别错的成本高于登记的麻烦
+
+## 十六、附录 A：v1.1 数据模型扩展（schema v7）
+
+```
+-- 新增
+Scene            id, projectId, chapterId, index, title, goal, conflict, outcome,
+                 pov, note, status(planned/draft/polished/done), updatedAt
+ChapterVersion   id, chapterId, projectId, source(auto/manual), title, body,
+                 wordCount, note, createdAt
+Plotline         id, projectId, title, color, summary, order, createdAt, updatedAt
+PlotlineBeat     id, plotlineId, chapterId, title, detail, kind, strength, order, updatedAt
+StoryEvent  →    Events 补 updatedAt / whenText / kind（原表从"只读死代码"变为可增删改）
+Foreshadow  →    Foreshadows 补 status(open/resolved/abandoned) / updatedAt
+EntityFact       id, projectId, entityId, factKey, factValue, numericValue(null=不可比),
+                 sinceChapter, note, updatedAt
+DailyWord        id, projectId, day("yyyy-MM-dd"), words, updatedAt   -- 同步时取较大值
+ExtractionCandidate id, projectId, projectId?, chapterId, kind(entity/relation),
+                 payload(json), status(pending/accepted/rejected), createdAt
+ReviewIssue      id, projectId, chapterId, chapterKey, severity(high/warning/low),
+                 title, detail, suggestion, status(open/fixed/ignored), createdAt
+-- 补列
+Projects.dailyGoal  Chapters.tags(json)  Chapters.note
+```
+
+派生视图（不建表，按需计算）：`openReviewIssueCounts`（按章未处理审校数）、`sceneCounts`（按章场景数）。
+
+## 十七、附录 B：同步快照格式 v2
+
+```jsonc
+{
+  "format": 2,                       // v1 旧文件仍可读
+  "deviceId": "dev-…", "exportedAt": "…", "appVersion": "1.1.0",
+  "projects": [{
+    "syncId": "…", "title": "…", "genre": "…", "synopsis": "…",
+    "wordGoal": 300000, "dailyGoal": 1500,
+    "chapters":    [{ … 原有字段, "tags": [], "note": "…" }],
+    "entities":    [{ …, "facts": [{factKey, factValue, numericValue, sinceChapter}] }],
+    "relations":   [ … ],
+    "foreshadows": [{ …, "status": "open|resolved|abandoned" }],
+    "events":      [{ …, "whenText": "…", "kind": "…" }],
+    "scenes":      [ … ],          // 全量（按章归属）
+    "versions":    [ … ],          // 每章最多 5 个最新
+    "reviewIssues":[ … ],          // 未处理优先
+    "plotlines":   [{ …, "beats": [ … ] }],   // 节拍嵌在情节线里
+    "dailyWords":  [{ "day": "yyyy-MM-dd", "words": 1200 }],  // 最多 400 天
+    "candidates":  [ … ]           // 只带 pending
+  }],
+  "tombstones": [ … ],
+  "contentHash": "fnv1a(规范化后的 projects)"
+}
+```
+
+合并策略：项目级 LWW 不变；**日更取较大值**（两台设备同一天各自记数，取多的一次，避免相加）；
+`ReviewIssue` 按 `(chapterId, title)` 视为同一条，`fixed/ignored` 状态较新者胜；其余新表按 `updatedAt` LWW。
+
+

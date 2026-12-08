@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/db/app_database.dart';
 import '../domain/lint/lint_engine.dart';
+import '../domain/style/style_checker.dart';
 import '../domain/llm/ai_settings_store.dart';
 import '../domain/llm/llm_client.dart';
 import '../domain/suggest/suggestion_engine.dart';
@@ -75,20 +76,6 @@ final statsProvider = FutureProvider.family<ProjectStats, int>((ref, pid) async 
   return ref.watch(databaseProvider).statsOf(pid);
 });
 
-final lintProvider = FutureProvider.family<LintReport, int>((ref, pid) async {
-  final chapters = await ref.watch(chaptersProvider(pid).future);
-  final entities = await ref.watch(entitiesProvider(pid).future);
-  final relations = await ref.watch(relationsProvider(pid).future);
-  final mentions = await ref.watch(mentionsProvider(pid).future);
-  final foreshadows = await ref.watch(foreshadowsProvider(pid).future);
-  return LintEngine.analyse(
-    chapters: chapters,
-    entities: entities,
-    relations: relations,
-    mentions: mentions,
-    foreshadows: foreshadows,
-  );
-});
 
 final suggestionsProvider = FutureProvider.family<List<Suggestion>, int>((ref, pid) async {
   final chapters = await ref.watch(chaptersProvider(pid).future);
@@ -107,6 +94,109 @@ final suggestionsProvider = FutureProvider.family<List<Suggestion>, int>((ref, p
 final matcherProvider = Provider.family<EntityMatcher, int>((ref, pid) {
   final entities = ref.watch(entitiesProvider(pid)).value ?? const <Entity>[];
   return EntityMatcher(entities);
+});
+
+// ───────────────────────────── 新增：场景 / 历史 / 事件 / 情节线 / 事实 ─────────────────────────────
+
+final scenesProvider = StreamProvider.family<List<Scene>, int>((ref, pid) {
+  return ref.watch(databaseProvider).watchScenes(pid);
+});
+
+final sceneCountsProvider = FutureProvider.family<Map<int, int>, int>((ref, pid) async {
+  ref.watch(scenesProvider(pid));
+  return ref.watch(databaseProvider).sceneCounts(pid);
+});
+
+final chapterVersionsProvider =
+    StreamProvider.family<List<ChapterVersion>, int>((ref, cid) {
+  return ref.watch(databaseProvider).watchVersions(cid);
+});
+
+final eventsProvider = StreamProvider.family<List<StoryEvent>, int>((ref, pid) {
+  return ref.watch(databaseProvider).watchEvents(pid);
+});
+
+final plotlinesProvider = StreamProvider.family<List<Plotline>, int>((ref, pid) {
+  return ref.watch(databaseProvider).watchPlotlines(pid);
+});
+
+final beatsProvider = StreamProvider.family<List<PlotlineBeat>, int>((ref, pid) {
+  return ref.watch(databaseProvider).watchBeats(pid);
+});
+
+final factsProvider = StreamProvider.family<List<EntityFact>, int>((ref, eid) {
+  return ref.watch(databaseProvider).watchFactsOfEntity(eid);
+});
+
+final dailyWordsProvider = StreamProvider.family<List<DailyWord>, int>((ref, pid) {
+  return ref.watch(databaseProvider).watchDailyWords(pid);
+});
+
+// ───────────────────────────── 新增：AI 审校 / 抽取候选 / 文风 / 检索 ─────────────────────────────
+
+final reviewIssuesProvider = StreamProvider.family<List<ReviewIssue>, int>((ref, pid) {
+  return ref.watch(databaseProvider).watchReviewIssues(pid);
+});
+
+final openReviewIssueCountsProvider =
+    FutureProvider.family<Map<int, int>, int>((ref, pid) async {
+  ref.watch(reviewIssuesProvider(pid));
+  return ref.watch(databaseProvider).openReviewIssueCounts(pid);
+});
+
+final pendingCandidatesProvider =
+    StreamProvider.family<List<ExtractionCandidate>, int>((ref, pid) {
+  return ref.watch(databaseProvider).watchPendingCandidates(pid);
+});
+
+final pendingCandidateCountProvider = FutureProvider.family<int, int>((ref, pid) async {
+  ref.watch(pendingCandidatesProvider(pid));
+  return ref.watch(databaseProvider).pendingCandidateCount(pid);
+});
+
+/// 全文文风体检：把每章正文拼起来数坏习惯。
+final styleProvider = FutureProvider.family<StyleReport, int>((ref, pid) async {
+  final chapters = await ref.watch(chaptersProvider(pid).future);
+  return StyleChecker.check([
+    for (final chapter in chapters) chapter.body,
+  ]);
+});
+
+final ftsAvailableProvider = FutureProvider<bool>((ref) async {
+  return ref.watch(databaseProvider).ftsAvailable;
+});
+
+/// 段落级检索（FTS5 可用时走 trigram 索引，否则退化成 LIKE）。
+final paragraphSearchProvider =
+    FutureProvider.family<List<ParagraphHit>, ParagraphQuery>((ref, query) async {
+  if (query.text.trim().isEmpty) return const [];
+  return ref.watch(databaseProvider).searchParagraphs(query.projectId, query.text);
+});
+
+/// 段落检索的查询参数（riverpod family 需要值相等，用 record 包一层）。
+typedef ParagraphQuery = ({int projectId, String text});
+
+final lintProvider = FutureProvider.family<LintReport, int>((ref, pid) async {
+  final chapters = await ref.watch(chaptersProvider(pid).future);
+  final entities = await ref.watch(entitiesProvider(pid).future);
+  final relations = await ref.watch(relationsProvider(pid).future);
+  final mentions = await ref.watch(mentionsProvider(pid).future);
+  final foreshadows = await ref.watch(foreshadowsProvider(pid).future);
+  final reviewIssues = await ref.watch(reviewIssuesProvider(pid).future);
+  final events = await ref.watch(eventsProvider(pid).future);
+  final facts = await ref.watch(factsProvider(pid).future);
+  final style = await ref.watch(styleProvider(pid).future);
+  return LintEngine.analyse(
+    chapters: chapters,
+    entities: entities,
+    relations: relations,
+    mentions: mentions,
+    foreshadows: foreshadows,
+    reviewIssues: reviewIssues,
+    events: events,
+    facts: facts,
+    style: style,
+  );
 });
 
 // ───────────────────────────── 设置 ─────────────────────────────

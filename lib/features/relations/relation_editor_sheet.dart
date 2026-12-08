@@ -68,7 +68,8 @@ class _RelationEditorState extends ConsumerState<_RelationEditor> {
   late int _strength = widget.initialStrength;
   late final _note = TextEditingController(text: widget.initialNote);
   late final _from = TextEditingController(text: '${widget.initialFrom}');
-  late final _to = TextEditingController(text: widget.initialTo?.toString() ?? '');
+  late final _to =
+      TextEditingController(text: widget.initialTo?.toString() ?? '');
 
   @override
   void dispose() {
@@ -80,7 +81,8 @@ class _RelationEditorState extends ConsumerState<_RelationEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final entities = ref.watch(entitiesProvider(widget.projectId)).value ?? const [];
+    final entities =
+        ref.watch(entitiesProvider(widget.projectId)).value ?? const [];
     final from = entities.where((e) => e.id == widget.fromId).toList();
     final to = entities.where((e) => e.id == widget.toId).toList();
     final fromName = from.isEmpty ? '?' : from.first.name;
@@ -118,7 +120,8 @@ class _RelationEditorState extends ConsumerState<_RelationEditor> {
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Icon(Icons.arrow_forward, size: 16, color: context.muted),
+                    child: Icon(Icons.arrow_forward,
+                        size: 16, color: context.muted),
                   ),
                   Expanded(
                     child: Text(
@@ -144,15 +147,22 @@ class _RelationEditorState extends ConsumerState<_RelationEditor> {
                     onTap: () => setState(() => _kind = kind.key),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 140),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 7),
                       decoration: BoxDecoration(
                         color: _kind == kind.key
-                            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14)
+                            ? Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withValues(alpha: 0.14)
                             : context.surface,
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(
                           color: _kind == kind.key
-                              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.45)
+                              ? Theme.of(context)
+                                  .colorScheme
+                                  .primary
+                                  .withValues(alpha: 0.45)
                               : context.border,
                         ),
                       ),
@@ -163,7 +173,9 @@ class _RelationEditorState extends ConsumerState<_RelationEditor> {
                           color: _kind == kind.key
                               ? Theme.of(context).colorScheme.primary
                               : context.soft,
-                          fontWeight: _kind == kind.key ? FontWeight.w600 : FontWeight.w400,
+                          fontWeight: _kind == kind.key
+                              ? FontWeight.w600
+                              : FontWeight.w400,
                         ),
                       ),
                     ),
@@ -175,14 +187,16 @@ class _RelationEditorState extends ConsumerState<_RelationEditor> {
               children: [
                 Text('亲疏', style: context.texts.titleSmall),
                 const SizedBox(width: 10),
-                Text(relationStrengthLabels[_strength] ?? '', style: context.texts.bodySmall),
+                Text(relationStrengthLabels[_strength] ?? '',
+                    style: context.texts.bodySmall),
                 Expanded(
                   child: Slider(
                     value: _strength.toDouble(),
                     min: 1,
                     max: 5,
                     divisions: 4,
-                    onChanged: (value) => setState(() => _strength = value.round()),
+                    onChanged: (value) =>
+                        setState(() => _strength = value.round()),
                   ),
                 ),
               ],
@@ -210,9 +224,14 @@ class _RelationEditorState extends ConsumerState<_RelationEditor> {
             const SizedBox(height: 12),
             TextField(
               controller: _note,
-              maxLines: 2,
-              minLines: 1,
-              decoration: const InputDecoration(labelText: '备注', hintText: '这段关系的由来，一句话即可'),
+              minLines: 2,
+              maxLines: 5,
+              textInputAction: TextInputAction.newline,
+              decoration: const InputDecoration(
+                labelText: '备注',
+                hintText: '这段关系的由来或变化，比如「第 12 章决裂后偶尔还护着对方」',
+                alignLabelWithHint: true,
+              ),
             ),
             const SizedBox(height: 18),
             Row(
@@ -220,10 +239,13 @@ class _RelationEditorState extends ConsumerState<_RelationEditor> {
                 if (widget.relationId != null) ...[
                   TextButton(
                     onPressed: () async {
-                      await ref.read(databaseProvider).deleteRelation(widget.relationId!);
+                      await ref
+                          .read(databaseProvider)
+                          .deleteRelation(widget.relationId!);
                       if (context.mounted) Navigator.of(context).pop(true);
                     },
-                    style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+                    style: TextButton.styleFrom(
+                        foregroundColor: Theme.of(context).colorScheme.error),
                     child: const Text('删除'),
                   ),
                   const SizedBox(width: 8),

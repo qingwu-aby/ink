@@ -85,6 +85,7 @@ class ProjectShell extends ConsumerWidget {
                   icon: const Icon(Icons.ios_share, size: 17),
                   label: const Text('导出'),
                 ),
+                _ProjectMoreMenu(projectId: projectId, includeFileActions: false),
                 IconButton(
                   onPressed: () => context.push('/settings'),
                   icon: const Icon(Icons.tune, size: 19),
@@ -92,31 +93,7 @@ class ProjectShell extends ConsumerWidget {
                 ),
                 const SizedBox(width: 6),
               ] else
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_horiz, size: 22),
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'import':
-                        context.push('/p/$projectId/import');
-                        break;
-                      case 'export':
-                        showExportSheet(context, projectId: projectId);
-                        break;
-                      case 'timeline':
-                        context.push('/p/$projectId/timeline');
-                        break;
-                      case 'settings':
-                        context.push('/settings');
-                        break;
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'timeline', child: Text('关系演化')),
-                    PopupMenuItem(value: 'export', child: Text('导出')),
-                    PopupMenuItem(value: 'import', child: Text('导入旧稿')),
-                    PopupMenuItem(value: 'settings', child: Text('设置')),
-                  ],
-                ),
+                _ProjectMoreMenu(projectId: projectId, includeFileActions: true),
             ],
           ),
           body: wide
@@ -187,4 +164,83 @@ class _Dest {
   final String label;
   final IconData icon;
   final IconData selectedIcon;
+}
+
+/// 项目内的「更多」菜单：把不进底部标签、但写作时经常要用的页面收在这里。
+///
+/// 宽屏已经有导入/导出按钮，所以只补工具页；窄屏则把文件操作也一并收进来。
+class _ProjectMoreMenu extends StatelessWidget {
+  const _ProjectMoreMenu({required this.projectId, required this.includeFileActions});
+
+  final int projectId;
+  final bool includeFileActions;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      icon: const Icon(Icons.more_horiz, size: 22),
+      tooltip: '更多',
+      onSelected: (value) {
+        switch (value) {
+          case 'stats':
+            context.push('/p/$projectId/stats');
+            break;
+          case 'scenes':
+            context.push('/p/$projectId/scenes');
+            break;
+          case 'beats':
+            context.push('/p/$projectId/beats');
+            break;
+          case 'events':
+            context.push('/p/$projectId/events');
+            break;
+          case 'foreshadows':
+            context.push('/p/$projectId/foreshadows');
+            break;
+          case 'review':
+            context.push('/p/$projectId/review');
+            break;
+          case 'style':
+            context.push('/p/$projectId/style');
+            break;
+          case 'candidates':
+            context.push('/p/$projectId/candidates');
+            break;
+          case 'heatmap':
+            context.push('/p/$projectId/heatmap');
+            break;
+          case 'timeline':
+            context.push('/p/$projectId/timeline');
+            break;
+          case 'import':
+            context.push('/p/$projectId/import');
+            break;
+          case 'export':
+            showExportSheet(context, projectId: projectId);
+            break;
+          case 'settings':
+            context.push('/settings');
+            break;
+        }
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: 'stats', child: Text('写作统计')),
+        const PopupMenuItem(value: 'scenes', child: Text('场景板')),
+        const PopupMenuItem(value: 'beats', child: Text('情节线矩阵')),
+        const PopupMenuItem(value: 'events', child: Text('事件时间线')),
+        const PopupMenuItem(value: 'foreshadows', child: Text('伏笔清单')),
+        const PopupMenuItem(value: 'review', child: Text('一致性报告')),
+        const PopupMenuItem(value: 'style', child: Text('文风画像')),
+        const PopupMenuItem(value: 'candidates', child: Text('AI 抽取候选')),
+        const PopupMenuItem(value: 'heatmap', child: Text('出场热力')),
+        const PopupMenuItem(value: 'timeline', child: Text('关系演化')),
+        if (includeFileActions) ...[
+          const PopupMenuDivider(),
+          const PopupMenuItem(value: 'import', child: Text('导入旧稿')),
+          const PopupMenuItem(value: 'export', child: Text('导出')),
+          const PopupMenuItem(value: 'settings', child: Text('设置')),
+        ],
+      ],
+    );
+  }
 }

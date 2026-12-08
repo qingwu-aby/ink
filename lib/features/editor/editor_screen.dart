@@ -12,8 +12,25 @@ import '../../domain/llm/llm_client.dart';
 import '../../domain/taxonomy.dart';
 import '../../domain/text/entity_matcher.dart';
 import '../../providers.dart';
+import '../ai/review_panel.dart';
 import '../entities/entity_sheet.dart';
 import 'highlight_controller.dart';
+
+/// 自动历史版本的节流：同一章 10 分钟内只留一份自动快照。
+///
+/// 手动「存快照」走 source='manual'，不受这个限制。时间戳来自
+/// `chapterVersionsProvider` 里最新一条的 createdAt，所以换设备/重开 App 也成立。
+bool shouldRecordAutoVersion({
+  required DateTime? lastAt,
+  required DateTime now,
+  Duration minInterval = const Duration(minutes: 10),
+}) {
+  if (lastAt == null) return true;
+  final elapsed = now.difference(lastAt);
+  // 时钟回拨或脏数据：宁可少存一份，也不要刷出一堆重复历史
+  if (elapsed.isNegative) return false;
+  return elapsed >= minInterval;
+}
 
 class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({
@@ -42,7 +59,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   AppDatabase? _db;
   bool _focusMode = false;
   bool _saving = false;
+  bool _snapshotSaving = false;
   String? _peekEntityId;
+
+  /// 上次写自动历史版本的时间；数据库里读不到时兜底用。
+  DateTime? _lastAutoVersionAt;
 
   @override
   void initState() {
@@ -102,9 +123,62 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       projectId: widget.projectId,
       body: controller.text,
     );
+    await _recordAutoVersion(chapter, controller.text);
 
     if (!mounted) return;
     setState(() => _saving = false);
+  }
+
+  /// 自动历史版本：同一章 10 分钟内只留一份，避免每次自动保存都堆一条。
+  Future<void> _recordAutoVersion(Chapter chapter, String body) async {
+    if (body.trim().isEmpty) return;
+    // 留历史版本是锦上添花：失败也不能让正文保存报错。
+    try {
+      final db = ref.read(databaseProvider);
+      final versions = await db.versionsOf(chapter.id);
+      final latest = versions.isEmpty ? null : versions.first.createdAt;
+      final now = DateTime.now();
+      if (!shouldRecordAutoVersion(
+          lastAt: latest ?? _lastAutoVersionAt, now: now)) {
+        return;
+      }
+      await db.recordChapterVersion(
+        chapterId: chapter.id,
+        projectId: widget.projectId,
+        body: body,
+        source: 'auto',
+      );
+      _lastAutoVersionAt = now;
+    } catch (_) {
+      // 忽略
+    }
+  }
+
+  /// 手动存快照：作者自己点的，不受节流限制。
+  Future<void> _saveSnapshot() async {
+    final chapter = _chapter;
+    final controller = _body;
+    if (chapter == null || controller == null) return;
+    setState(() => _snapshotSaving = true);
+    try {
+      await ref.read(databaseProvider).recordChapterVersion(
+            chapterId: chapter.id,
+            projectId: widget.projectId,
+            body: controller.text,
+            source: 'manual',
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已给这一章存了一份快照')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('存快照失败：$error')),
+      );
+    } finally {
+      if (mounted) setState(() => _snapshotSaving = false);
+    }
   }
 
   @override
@@ -113,7 +187,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     // 退出前把没落盘的最后一次改动写掉
     final chapter = _chapter;
     final controller = _body;
-    if (chapter != null && controller != null && controller.text != chapter.body) {
+    if (chapter != null &&
+        controller != null &&
+        controller.text != chapter.body) {
       _db?.saveChapterBody(chapter.id, controller.text);
     }
     _body?.dispose();
@@ -126,19 +202,24 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   Widget build(BuildContext context) {
     final controller = _body;
     if (controller == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator(strokeWidth: 2)));
+      return const Scaffold(
+          body: Center(child: CircularProgressIndicator(strokeWidth: 2)));
     }
 
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final entities = ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
-    ref.listen<AsyncValue<List<Entity>>>(entitiesProvider(widget.projectId), (previous, next) {
+    final entities =
+        ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
+    ref.listen<AsyncValue<List<Entity>>>(entitiesProvider(widget.projectId),
+        (previous, next) {
       final list = next.value;
       if (list == null) return;
-      controller.update(entityById: {for (final e in list) e.id: e}, dark: dark);
+      controller
+          .update(entityById: {for (final e in list) e.id: e}, dark: dark);
     });
 
     final mentioned = controller.spans.map((s) => s.entityId).toSet().toList();
-    final mentionedEntities = entities.where((e) => mentioned.contains(e.id)).toList();
+    final mentionedEntities =
+        entities.where((e) => mentioned.contains(e.id)).toList();
     final peek = entities.where((e) => '${e.id}' == _peekEntityId).toList();
 
     return Scaffold(
@@ -147,7 +228,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           controller: _title,
           onChanged: (value) {
             if (_chapter != null) {
-              ref.read(databaseProvider).updateChapterMeta(_chapter!.id, title: value);
+              ref
+                  .read(databaseProvider)
+                  .updateChapterMeta(_chapter!.id, title: value);
             }
           },
         ),
@@ -160,9 +243,21 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
               ),
             ),
           IconButton(
+            tooltip: '存快照',
+            onPressed: _snapshotSaving ? null : _saveSnapshot,
+            icon: _snapshotSaving
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.bookmark_add_outlined, size: 20),
+          ),
+          IconButton(
             tooltip: _focusMode ? '退出专注' : '专注模式',
             onPressed: () => setState(() => _focusMode = !_focusMode),
-            icon: Icon(_focusMode ? Icons.fullscreen_exit : Icons.fullscreen, size: 20),
+            icon: Icon(_focusMode ? Icons.fullscreen_exit : Icons.fullscreen,
+                size: 20),
           ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert, size: 20),
@@ -284,7 +379,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         );
         if (picked != null) {
           await db.updateChapterMeta(chapter.id, status: picked.key);
-          if (mounted) setState(() => _chapter = _chapter?.copyWith(status: picked.key));
+          if (mounted)
+            setState(() => _chapter = _chapter?.copyWith(status: picked.key));
         }
         break;
       case 'rename':
@@ -295,7 +391,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             title: const Text('章节标题'),
             content: TextField(controller: controller, autofocus: true),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+              TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('取消')),
               TextButton(
                 onPressed: () => Navigator.pop(context, controller.text.trim()),
                 child: const Text('保存'),
@@ -318,10 +416,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             title: const Text('删除这一章？'),
             content: const Text('正文和这一章的实体提及都会一起删掉。'),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+              TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('取消')),
               TextButton(
                 onPressed: () => Navigator.pop(context, true),
-                style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+                style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error),
                 child: const Text('删除'),
               ),
             ],
@@ -351,7 +452,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       return;
     }
 
-    final entities = ref.read(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
+    final entities =
+        ref.read(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
     final bible = entities
         .map((e) => '${e.name}（${EntityKind.parse(e.kind).label}）：${e.summary}')
         .where((line) => line.trim().isNotEmpty)
@@ -367,25 +469,35 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       final client = LlmClient(aiState.config);
       final issues = await client.review(bible: bible, chapterText: text);
       if (!mounted) return;
+
+      // 审校结论落库：按章覆盖上一轮的 open 条目，指纹相同的不重复堆积
+      final findings =
+          aiFindingsFromIssues(issues, chapterKey: '${chapter.id}');
+      await ref.read(databaseProvider).replaceChapterReviewIssues(
+            projectId: widget.projectId,
+            chapterId: chapter.id,
+            findings: findings,
+          );
+      if (!mounted) return;
+
       Navigator.of(context).pop();
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (context) => _IssueSheet(issues: issues),
+        builder: (context) =>
+            _IssueSheet(issues: issues, savedCount: findings.length),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text('已保存 ${findings.length} 条审校结论，到「校对 → AI 审校」里逐条处理')),
       );
     } catch (error) {
       if (!mounted) return;
       Navigator.of(context).pop();
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('审校失败'),
-          content: SingleChildScrollView(child: Text('$error', style: context.texts.bodySmall)),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('知道了')),
-          ],
-        ),
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('审校失败：$error')),
       );
     }
   }
@@ -424,7 +536,8 @@ class _TitleField extends StatelessWidget {
 }
 
 class _PeekBar extends StatelessWidget {
-  const _PeekBar({required this.entity, required this.onOpen, required this.onClose});
+  const _PeekBar(
+      {required this.entity, required this.onOpen, required this.onClose});
 
   final Entity entity;
   final VoidCallback onOpen;
@@ -439,7 +552,10 @@ class _PeekBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: kind.tint(Theme.of(context).brightness),
         borderRadius: BorderRadius.circular(Radii.sm),
-        border: Border.all(color: kind.color(Theme.of(context).brightness).withValues(alpha: 0.3)),
+        border: Border.all(
+            color: kind
+                .color(Theme.of(context).brightness)
+                .withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
@@ -447,7 +563,9 @@ class _PeekBar extends StatelessWidget {
           const SizedBox(width: 9),
           Expanded(
             child: Text(
-              entity.summary.isEmpty ? entity.name : '${entity.name} · ${entity.summary}',
+              entity.summary.isEmpty
+                  ? entity.name
+                  : '${entity.name} · ${entity.summary}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: context.texts.bodySmall?.copyWith(color: context.soft),
@@ -502,26 +620,34 @@ class _MentionBar extends StatelessWidget {
                         itemBuilder: (context, index) {
                           final entity = entities[index];
                           final kind = EntityKind.parse(entity.kind);
-                          final color = kind.color(Theme.of(context).brightness);
+                          final color =
+                              kind.color(Theme.of(context).brightness);
                           return GestureDetector(
                             onTap: () => onTap(entity),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 9),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 9),
                               decoration: BoxDecoration(
                                 color: color.withValues(alpha: 0.10),
                                 borderRadius: BorderRadius.circular(15),
-                                border: Border.all(color: color.withValues(alpha: 0.28)),
+                                border: Border.all(
+                                    color: color.withValues(alpha: 0.28)),
                               ),
                               child: Row(
                                 children: [
                                   Text(
                                     entity.name,
-                                    style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600),
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: color,
+                                        fontWeight: FontWeight.w600),
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
                                     '${counts[entity.id] ?? 0}',
-                                    style: TextStyle(fontSize: 10, color: color.withValues(alpha: 0.7)),
+                                    style: TextStyle(
+                                        fontSize: 10,
+                                        color: color.withValues(alpha: 0.7)),
                                   ),
                                 ],
                               ),
@@ -550,7 +676,10 @@ class _BusyDialog extends StatelessWidget {
     return AlertDialog(
       content: Row(
         children: [
-          const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2)),
           const SizedBox(width: 16),
           Expanded(child: Text(text)),
         ],
@@ -560,9 +689,12 @@ class _BusyDialog extends StatelessWidget {
 }
 
 class _IssueSheet extends StatelessWidget {
-  const _IssueSheet({required this.issues});
+  const _IssueSheet({required this.issues, this.savedCount = 0});
 
   final List<AiIssue> issues;
+
+  /// 已经写进校对页的条数。
+  final int savedCount;
 
   @override
   Widget build(BuildContext context) {
@@ -578,11 +710,18 @@ class _IssueSheet extends StatelessWidget {
             children: [
               Text('AI 审校', style: context.texts.headlineSmall),
               const SizedBox(width: 10),
-              TagPill(label: '${issues.length} 条', color: Theme.of(context).colorScheme.primary),
+              TagPill(
+                  label: '${issues.length} 条',
+                  color: Theme.of(context).colorScheme.primary),
             ],
           ),
           const SizedBox(height: 4),
-          Text('AI 会犯错，这只是一份提示，改不改由你。', style: context.texts.bodySmall),
+          Text(
+            savedCount > 0
+                ? '已保存到校对页，可以逐条勾掉。AI 会犯错，改不改由你。'
+                : 'AI 会犯错，这只是一份提示，改不改由你。',
+            style: context.texts.bodySmall,
+          ),
           const SizedBox(height: 16),
           if (issues.isEmpty)
             Text('这一章和设定档没有明显冲突。', style: context.texts.bodyLarge)
@@ -602,7 +741,9 @@ class _IssueSheet extends StatelessWidget {
                       Text(issue.title, style: context.texts.titleMedium),
                       if (issue.detail.isNotEmpty) ...[
                         const SizedBox(height: 4),
-                        Text(issue.detail, style: context.texts.bodySmall?.copyWith(height: 1.6)),
+                        Text(issue.detail,
+                            style:
+                                context.texts.bodySmall?.copyWith(height: 1.6)),
                       ],
                     ],
                   ),

@@ -79,6 +79,39 @@ class ProjectStats {
   );
 }
 
+/// 一次 AI 审校给出的问题（还没落库前的形状）。
+class AiFinding {
+  const AiFinding({
+    required this.title,
+    this.detail = '',
+    this.severity = 'warning',
+    this.fingerprint = '',
+  });
+
+  final String title;
+  final String detail;
+
+  /// error / warning / hint
+  final String severity;
+
+  /// 去重指纹：同一章同一问题重复出现时更新而不是再插一条
+  final String fingerprint;
+}
+
+/// AI 抽取出来、等待作者确认的实体/关系。
+class ExtractionCandidateDraft {
+  const ExtractionCandidateDraft({
+    required this.kind,
+    required this.payload,
+    this.evidence = '',
+  });
+
+  /// entity / relation
+  final String kind;
+  final Map<String, dynamic> payload;
+  final String evidence;
+}
+
 @DriftDatabase(
   tables: [
     Projects,
@@ -92,6 +125,14 @@ class ProjectStats {
     ProjectTombstones,
     SyncMarks,
     Settings,
+    Scenes,
+    ChapterVersions,
+    ReviewIssues,
+    ExtractionCandidates,
+    DailyWords,
+    Plotlines,
+    PlotlineBeats,
+    EntityFacts,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -101,11 +142,19 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
+
+  /// FTS5 是否可用。极少数裁剪过的 sqlite 构建没有 FTS5，此时检索退回 LIKE。
+  bool _ftsAvailable = false;
+
+  bool get ftsAvailable => _ftsAvailable;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) async => m.createAll(),
+        onCreate: (m) async {
+          await m.createAll();
+          await _ensureParagraphFts();
+        },
         onUpgrade: (m, from, to) async {
           // v2：给项目加跨设备标识，老数据补号。
           //
@@ -120,7 +169,6 @@ class AppDatabase extends _$AppDatabase {
             await customStatement(
               'CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_sync_id ON "projects" ("sync_id")',
             );
-            await ensureSyncIds();
           }
           // v3：删除墓碑，让删除也能跨设备传播
           if (from < 3) {
@@ -141,11 +189,111 @@ class AppDatabase extends _$AppDatabase {
           if (from < 6) {
             await m.createTable(syncMarks);
           }
+          // v7：场景卡 / 事件时间线 / 伏笔状态 / 章节历史 / 审校结果 /
+          //     抽取候选 / 每日字数 / 情节线 / 数值事实 / 每日目标
+          if (from < 7) {
+            await m.createTable(scenes);
+            await m.createTable(chapterVersions);
+            await m.createTable(reviewIssues);
+            await m.createTable(extractionCandidates);
+            await m.createTable(dailyWords);
+            await m.createTable(plotlines);
+            await m.createTable(plotlineBeats);
+            await m.createTable(entityFacts);
+            await m.addColumn(projects, projects.dailyGoal);
+            await m.addColumn(events, events.whenText);
+            await m.addColumn(events, events.kind);
+            await m.addColumn(events, events.updatedAt);
+            await m.addColumn(foreshadows, foreshadows.status);
+            await m.addColumn(foreshadows, foreshadows.updatedAt);
+            await _ensureParagraphFts();
+          }
+          // 补号必须放在所有加列之后：ensureSyncIds 会按当前表结构（含 v7 新列）
+          // 去读 projects，提前跑会撞上「列不存在」。
+          await ensureSyncIds();
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
+          final rows = await customSelect(
+            "SELECT name FROM sqlite_master WHERE name = 'paragraph_fts'",
+            readsFrom: {},
+          ).get();
+          _ftsAvailable = rows.isNotEmpty;
+          // 老库可能在建表后从没建过索引（v5 之前的库），补齐一次
+          if (_ftsAvailable && details.wasCreated == false) {
+            await _backfillParagraphFts();
+          }
         },
       );
+
+  /// 段落全文索引（FTS5 trigram）。
+  ///
+  /// 中文没有空格，默认分词器把整段当一个词；trigram 直接按三字滑窗建索引，
+  /// 支持任意子串匹配，正好适合「想起半句要找回它在哪章」。
+  /// rowid 直接复用 paragraphs.id，删改段落时同步维护。
+  Future<void> _ensureParagraphFts() async {
+    try {
+      await customStatement(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS paragraph_fts USING fts5(content, tokenize='trigram')",
+      );
+      _ftsAvailable = true;
+    } catch (_) {
+      // 没有 FTS5：检索走 LIKE，功能不受影响，只是大书慢一点
+      _ftsAvailable = false;
+      return;
+    }
+    await _backfillParagraphFts();
+  }
+
+  Future<void> _backfillParagraphFts() async {
+    if (!_ftsAvailable) return;
+    try {
+      await customStatement(
+        'INSERT INTO paragraph_fts(rowid, content) '
+        'SELECT p.id, p.content FROM paragraphs p '
+        'WHERE p.id NOT IN (SELECT rowid FROM paragraph_fts)',
+      );
+    } catch (_) {
+      // 索引坏掉不应该挡住打开数据库，重建交给 reindexParagraphs
+    }
+  }
+
+  Future<Set<int>> _paragraphIdsOfChapter(int chapterId) async {
+    if (!_ftsAvailable) return const {};
+    final rows = await customSelect(
+      'SELECT id FROM paragraphs WHERE chapter_id = ?',
+      variables: [Variable.withInt(chapterId)],
+      readsFrom: {paragraphs},
+    ).get();
+    return {for (final row in rows) row.read<int>('id')};
+  }
+
+  Future<void> _deleteFtsRows(Set<int> ids) async {
+    if (!_ftsAvailable || ids.isEmpty) return;
+    try {
+      await customStatement(
+        'DELETE FROM paragraph_fts WHERE rowid IN (${ids.join(',')})',
+      );
+    } catch (_) {
+      // 索引不存在或不可写：下一次全量重建会补上
+    }
+  }
+
+  Future<void> deleteFtsForChapter(int chapterId) async =>
+      _deleteFtsRows(await _paragraphIdsOfChapter(chapterId));
+
+  Future<Set<int>> _paragraphIdsOfProject(int projectId) async {
+    if (!_ftsAvailable) return const {};
+    final rows = await customSelect(
+      'SELECT id FROM paragraphs WHERE project_id = ?',
+      variables: [Variable.withInt(projectId)],
+      readsFrom: {paragraphs},
+    ).get();
+    return {for (final row in rows) row.read<int>('id')};
+  }
+
+  Future<void> deleteFtsForProject(int projectId) async =>
+      _deleteFtsRows(await _paragraphIdsOfProject(projectId));
 
   // ───────────────────────────── 项目 ─────────────────────────────
 
@@ -218,6 +366,7 @@ class AppDatabase extends _$AppDatabase {
   /// 彻底删除：从库里抹掉，并留下墓碑，避免别的设备把它推回来。
   Future<void> purgeProject(int id, {String deviceId = ''}) async {
     final project = await getProject(id);
+    await deleteFtsForProject(id);
     await (delete(projects)..where((t) => t.id.equals(id))).go();
     final syncId = project?.syncId;
     if (syncId != null && syncId.isNotEmpty) {
@@ -360,14 +509,25 @@ class AppDatabase extends _$AppDatabase {
     return chapterId;
   }
 
-  Future<void> saveChapterBody(int id, String body) =>
-      (update(chapters)..where((t) => t.id.equals(id))).write(
+  Future<void> saveChapterBody(int id, String body) async {
+    final next = _count(body);
+    await transaction(() async {
+      final row =
+          await (select(chapters)..where((t) => t.id.equals(id))).getSingleOrNull();
+      final previous = row?.wordCount ?? 0;
+      await (update(chapters)..where((t) => t.id.equals(id))).write(
         ChaptersCompanion(
           body: Value(body),
-          wordCount: Value(_count(body)),
+          wordCount: Value(next),
           updatedAt: Value(DateTime.now()),
         ),
       );
+      // 码字统计按「净增」记：删字也会扣，热力图才反映真实进度
+      if (row != null && next != previous) {
+        await bumpDailyWords(row.projectId, next - previous);
+      }
+    });
+  }
 
   Future<void> updateChapterMeta(
     int id, {
@@ -384,8 +544,10 @@ class AppDatabase extends _$AppDatabase {
         ),
       );
 
-  Future<void> deleteChapter(int id) =>
-      (delete(chapters)..where((t) => t.id.equals(id))).go();
+  Future<void> deleteChapter(int id) async {
+    await deleteFtsForChapter(id);
+    await (delete(chapters)..where((t) => t.id.equals(id))).go();
+  }
 
   Future<List<Chapter>> chaptersOf(int projectId) => (select(chapters)
         ..where((t) => t.projectId.equals(projectId))
@@ -580,7 +742,10 @@ class AppDatabase extends _$AppDatabase {
     required String body,
   }) async {
     final drafts = splitParagraphs(body);
+    // FTS 里是旧段落 id，必须在删段落之前清掉（外部内容表不会跟着级联）
+    final stale = await _paragraphIdsOfChapter(chapterId);
     await transaction(() async {
+      await _deleteFtsRows(stale);
       await (delete(paragraphs)..where((t) => t.chapterId.equals(chapterId))).go();
       if (drafts.isEmpty) return;
       await batch((b) => b.insertAll(
@@ -594,6 +759,12 @@ class AppDatabase extends _$AppDatabase {
                   content: draft.text,
                 )),
           ));
+      if (!_ftsAvailable) return;
+      await customStatement(
+        'INSERT INTO paragraph_fts(rowid, content) '
+        'SELECT id, content FROM paragraphs WHERE chapter_id = ?',
+        [chapterId],
+      );
     });
   }
 
@@ -615,6 +786,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// 正文检索。[entityId] 非空时只在该实体出现过的段落里找。
+  ///
+  /// 关键词 ≥3 字且有 FTS5 时走 trigram 索引（20 万字也是毫秒级），
+  /// 否则退回 LIKE —— 两字的名字用 trigram 反而查不到。
   Future<List<ParagraphHit>> searchParagraphs(
     int projectId,
     String query, {
@@ -623,6 +797,8 @@ class AppDatabase extends _$AppDatabase {
   }) async {
     final keyword = query.trim();
     if (keyword.isEmpty && entityId == null) return const [];
+
+    final useFts = _ftsAvailable && keyword.runes.length >= 3;
 
     final variables = <Variable>[Variable.withInt(projectId)];
     var entityJoin = '';
@@ -633,15 +809,22 @@ class AppDatabase extends _$AppDatabase {
     }
     var keywordFilter = '';
     if (keyword.isNotEmpty) {
-      keywordFilter = "AND p.content LIKE ? ESCAPE '\\' ";
-      variables.add(Variable.withString('%${_escapeLike(keyword)}%'));
+      if (useFts) {
+        keywordFilter = 'AND paragraph_fts MATCH ? ';
+        variables.add(Variable.withString('"${keyword.replaceAll('"', '""')}"'));
+      } else {
+        keywordFilter = "AND p.content LIKE ? ESCAPE '\\' ";
+        variables.add(Variable.withString('%${_escapeLike(keyword)}%'));
+      }
     }
     variables.add(Variable.withInt(limit));
+
+    final ftsJoin = useFts ? 'JOIN paragraph_fts ON paragraph_fts.rowid = p.id ' : '';
 
     final rows = await customSelect(
       'SELECT DISTINCT p.id AS pid, p.chapter_id AS cid, p.start AS pstart, p.end AS pend, '
       'p.content AS pcontent, c."index" AS cindex, c.title AS ctitle '
-      'FROM paragraphs p JOIN chapters c ON c.id = p.chapter_id $entityJoin '
+      'FROM paragraphs p $ftsJoin JOIN chapters c ON c.id = p.chapter_id $entityJoin '
       'WHERE p.project_id = ? $keywordFilter'
       'ORDER BY c."index", p."index" LIMIT ?',
       variables: variables,
@@ -699,8 +882,35 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> resolveForeshadow(int id, int chapter) =>
       (update(foreshadows)..where((t) => t.id.equals(id))).write(
-        ForeshadowsCompanion(resolvedChapter: Value(chapter)),
+        ForeshadowsCompanion(
+          resolvedChapter: Value(chapter),
+          // 回收章一填，状态自然就是「已回收」，省得两处状态对不上
+          status: const Value('resolved'),
+          updatedAt: Value(DateTime.now()),
+        ),
       );
+
+  /// 改伏笔状态。
+  ///
+  /// 允许三种状态：open / resolved / abandoned。abandoned 表示这条线
+  /// 决定不写了——它不该继续出现在「未回收」提醒里，否则越写越吵。
+  Future<void> setForeshadowStatus(int id, String status) async {
+    // 重新打开时顺手清掉回收章，避免「状态 open 但已回收」的矛盾数据
+    const Value<int?> reopened = Value<int?>(null);
+    const Value<int?> untouched = Value<int?>.absent();
+    await (update(foreshadows)..where((t) => t.id.equals(id))).write(
+      ForeshadowsCompanion(
+        status: Value(status),
+        resolvedChapter: status == 'open' ? reopened : untouched,
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// 整行更新（编辑 hook / 埋设章 / 备注时用）。
+  Future<void> updateForeshadow(Foreshadow row) =>
+      (update(foreshadows)..where((t) => t.id.equals(row.id)))
+          .write(row.copyWith(updatedAt: Value(DateTime.now())));
 
   Future<void> deleteForeshadow(int id) =>
       (delete(foreshadows)..where((t) => t.id.equals(id))).go();
@@ -752,7 +962,8 @@ class AppDatabase extends _$AppDatabase {
       readsFrom: {chapters},
     ).getSingle();
     final fsRow = await customSelect(
-      'SELECT COUNT(*) AS c FROM foreshadows WHERE project_id = ? AND resolved_chapter IS NULL',
+      "SELECT COUNT(*) AS c FROM foreshadows WHERE project_id = ? "
+      "AND resolved_chapter IS NULL AND status != 'abandoned'",
       variables: [Variable.withInt(projectId)],
       readsFrom: {foreshadows},
     ).getSingle();
@@ -767,6 +978,556 @@ class AppDatabase extends _$AppDatabase {
       lastChapterIndex: chRow.read<int>('mx'),
     );
   }
+
+  // ───────────────────────────── 章节排序 ─────────────────────────────
+
+  /// 按给定顺序重写章节 index（拖拽排序后调用）。
+  ///
+  /// 只做「整体重排」：传进来的 id 必须正好是这本书的全部章节，
+  /// 否则直接放弃，避免半截数据把章节顺序搅乱。
+  Future<bool> reorderChapters(int projectId, List<int> orderedIds) async {
+    final rows = await chaptersOf(projectId);
+    final byId = {for (final row in rows) row.id: row};
+    if (orderedIds.length != rows.length) return false;
+    if (!orderedIds.every(byId.containsKey)) return false;
+
+    await transaction(() async {
+      for (var i = 0; i < orderedIds.length; i++) {
+        final id = orderedIds[i];
+        final nextIndex = i + 1;
+        if (byId[id]!.index == nextIndex) continue;
+        await (update(chapters)..where((t) => t.id.equals(id))).write(
+          ChaptersCompanion(
+            index: Value(nextIndex),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      }
+      await touchProject(projectId);
+    });
+    return true;
+  }
+
+  // ───────────────────────────── 场景卡 ─────────────────────────────
+
+  Stream<List<Scene>> watchScenes(int projectId) => (select(scenes)
+        ..where((t) => t.projectId.equals(projectId))
+        ..orderBy([
+          (t) => OrderingTerm(expression: t.index),
+          (t) => OrderingTerm(expression: t.id),
+        ]))
+      .watch();
+
+  Future<List<Scene>> scenesOfChapter(int chapterId) => (select(scenes)
+        ..where((t) => t.chapterId.equals(chapterId))
+        ..orderBy([(t) => OrderingTerm(expression: t.index)]))
+      .get();
+
+  /// 每章有几个场景，给章节列表上的小徽标用。
+  Future<Map<int, int>> sceneCounts(int projectId) async {
+    final rows = await customSelect(
+      'SELECT chapter_id AS cid, COUNT(*) AS c FROM scenes WHERE project_id = ? GROUP BY chapter_id',
+      variables: [Variable.withInt(projectId)],
+      readsFrom: {scenes},
+    ).get();
+    return {for (final row in rows) row.read<int>('cid'): row.read<int>('c')};
+  }
+
+  Future<int> createScene({
+    required int projectId,
+    required int chapterId,
+    String title = '',
+    String goal = '',
+    String conflict = '',
+    String outcome = '',
+    String pov = '',
+    String note = '',
+    String status = 'planned',
+  }) async {
+    final row = await customSelect(
+      'SELECT COALESCE(MAX("index"), -1) AS idx FROM scenes WHERE chapter_id = ?',
+      variables: [Variable.withInt(chapterId)],
+      readsFrom: {scenes},
+    ).getSingle();
+    final next = (row.read<int?>('idx') ?? -1) + 1;
+    return into(scenes).insert(
+      ScenesCompanion.insert(
+        projectId: projectId,
+        chapterId: chapterId,
+        index: next,
+        title: Value(title),
+        goal: Value(goal),
+        conflict: Value(conflict),
+        outcome: Value(outcome),
+        pov: Value(pov),
+        note: Value(note),
+        status: Value(status),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> updateScene(Scene row) =>
+      (update(scenes)..where((t) => t.id.equals(row.id)))
+          .write(row.copyWith(updatedAt: Value(DateTime.now())));
+
+  Future<void> deleteScene(int id) =>
+      (delete(scenes)..where((t) => t.id.equals(id))).go();
+
+  Future<void> reorderScenes(int chapterId, List<int> orderedIds) async {
+    final rows = await scenesOfChapter(chapterId);
+    final byId = {for (final row in rows) row.id: row};
+    if (orderedIds.length != rows.length) return;
+    if (!orderedIds.every(byId.containsKey)) return;
+    await transaction(() async {
+      for (var i = 0; i < orderedIds.length; i++) {
+        final id = orderedIds[i];
+        if (byId[id]!.index == i) continue;
+        await (update(scenes)..where((t) => t.id.equals(id))).write(
+          ScenesCompanion(
+            index: Value(i),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      }
+    });
+  }
+
+  // ───────────────────────────── 章节历史 ─────────────────────────────
+
+  Stream<List<ChapterVersion>> watchVersions(int chapterId) =>
+      (select(chapterVersions)
+            ..where((t) => t.chapterId.equals(chapterId))
+            ..orderBy([
+              (t) => OrderingTerm(expression: t.createdAt, mode: OrderingMode.desc),
+            ]))
+          .watch();
+
+  Future<List<ChapterVersion>> versionsOf(int chapterId) =>
+      (select(chapterVersions)
+            ..where((t) => t.chapterId.equals(chapterId))
+            ..orderBy([
+              (t) => OrderingTerm(expression: t.createdAt, mode: OrderingMode.desc),
+            ]))
+          .get();
+
+  Future<ChapterVersion?> versionOf(int id) => (select(chapterVersions)
+        ..where((t) => t.id.equals(id)))
+      .getSingleOrNull();
+
+  /// 留一份历史版本；每章最多保留最近 [keep] 份，旧的自然淘汰。
+  Future<int> recordChapterVersion({
+    required int chapterId,
+    required int projectId,
+    required String body,
+    String source = 'manual',
+    int keep = 30,
+  }) async {
+    final id = await into(chapterVersions).insert(
+      ChapterVersionsCompanion.insert(
+        projectId: projectId,
+        chapterId: chapterId,
+        body: body,
+        wordCount: Value(_count(body)),
+        source: Value(source),
+      ),
+    );
+    final rows = await versionsOf(chapterId);
+    if (rows.length > keep) {
+      final stale = rows.skip(keep).map((row) => row.id).toList();
+      await (delete(chapterVersions)..where((t) => t.id.isIn(stale))).go();
+    }
+    return id;
+  }
+
+  Future<void> deleteVersion(int id) =>
+      (delete(chapterVersions)..where((t) => t.id.equals(id))).go();
+
+  // ───────────────────────────── AI 审校结果 ─────────────────────────────
+
+  Stream<List<ReviewIssue>> watchReviewIssues(int projectId) => (select(reviewIssues)
+        ..where((t) => t.projectId.equals(projectId))
+        ..orderBy([
+          (t) => OrderingTerm(expression: t.createdAt, mode: OrderingMode.desc),
+        ]))
+      .watch();
+
+  Future<List<ReviewIssue>> reviewIssuesOf(int projectId) =>
+      (select(reviewIssues)..where((t) => t.projectId.equals(projectId))).get();
+
+  /// 覆盖某一章的「待处理」审校结论：已修/忽略的保留，剩下的换新。
+  Future<void> replaceChapterReviewIssues({
+    required int projectId,
+    required int chapterId,
+    required List<AiFinding> findings,
+  }) async {
+    await transaction(() async {
+      await (delete(reviewIssues)
+            ..where((t) =>
+                t.chapterId.equals(chapterId) &
+                t.projectId.equals(projectId) &
+                t.status.equals('open')))
+          .go();
+      if (findings.isEmpty) return;
+      await batch((b) => b.insertAll(
+            reviewIssues,
+            findings.map((finding) => ReviewIssuesCompanion.insert(
+                  projectId: projectId,
+                  chapterId: chapterId,
+                  title: finding.title,
+                  detail: Value(finding.detail),
+                  severity: Value(finding.severity),
+                  fingerprint: Value(finding.fingerprint),
+                )),
+          ));
+    });
+  }
+
+  Future<void> setReviewIssueStatus(int id, String status) =>
+      (update(reviewIssues)..where((t) => t.id.equals(id))).write(
+        ReviewIssuesCompanion(status: Value(status), updatedAt: Value(DateTime.now())),
+      );
+
+  Future<void> deleteReviewIssue(int id) =>
+      (delete(reviewIssues)..where((t) => t.id.equals(id))).go();
+
+  /// 每章未处理的审校条数，正文列表上打红点用。
+  Future<Map<int, int>> openReviewIssueCounts(int projectId) async {
+    final rows = await customSelect(
+      'SELECT chapter_id AS cid, COUNT(*) AS c FROM ai_issues '
+      'WHERE project_id = ? AND status = ? GROUP BY chapter_id',
+      variables: [
+        Variable.withInt(projectId),
+        Variable.withString('open'),
+      ],
+      readsFrom: {reviewIssues},
+    ).get();
+    return {for (final row in rows) row.read<int>('cid'): row.read<int>('c')};
+  }
+
+  // ───────────────────────────── AI 抽取候选 ─────────────────────────────
+
+  Future<void> replaceCandidates({
+    required int projectId,
+    required int chapterId,
+    required List<ExtractionCandidateDraft> drafts,
+  }) async {
+    await transaction(() async {
+      await (delete(extractionCandidates)
+            ..where((t) =>
+                t.chapterId.equals(chapterId) & t.status.equals('pending')))
+          .go();
+      if (drafts.isEmpty) return;
+      await batch((b) => b.insertAll(
+            extractionCandidates,
+            drafts.map((draft) => ExtractionCandidatesCompanion.insert(
+                  projectId: projectId,
+                  chapterId: chapterId,
+                  kind: draft.kind,
+                  payload: jsonEncode(draft.payload),
+                  evidence: Value(draft.evidence),
+                )),
+          ));
+    });
+  }
+
+  Stream<List<ExtractionCandidate>> watchPendingCandidates(int projectId) =>
+      (select(extractionCandidates)
+            ..where((t) => t.projectId.equals(projectId) & t.status.equals('pending'))
+            ..orderBy([(t) => OrderingTerm(expression: t.chapterId)]))
+          .watch();
+
+  Future<List<ExtractionCandidate>> pendingCandidates(int projectId) =>
+      (select(extractionCandidates)
+            ..where((t) => t.projectId.equals(projectId) & t.status.equals('pending'))
+            ..orderBy([(t) => OrderingTerm(expression: t.chapterId)]))
+          .get();
+
+  Future<int> pendingCandidateCount(int projectId) async {
+    final row = await customSelect(
+      'SELECT COUNT(*) AS c FROM extraction_candidates WHERE project_id = ? AND status = ?',
+      variables: [
+        Variable.withInt(projectId),
+        Variable.withString('pending'),
+      ],
+      readsFrom: {extractionCandidates},
+    ).getSingle();
+    return row.read<int>('c');
+  }
+
+  Future<void> setCandidateStatus(int id, String status) =>
+      (update(extractionCandidates)..where((t) => t.id.equals(id)))
+          .write(ExtractionCandidatesCompanion(status: Value(status)));
+
+  Future<void> deleteCandidate(int id) =>
+      (delete(extractionCandidates)..where((t) => t.id.equals(id))).go();
+
+  // ───────────────────────────── 码字统计 ─────────────────────────────
+
+  static String dayKey(DateTime at) => '${at.year.toString().padLeft(4, '0')}-'
+      '${at.month.toString().padLeft(2, '0')}-'
+      '${at.day.toString().padLeft(2, '0')}';
+
+  /// 记录今天净增字数。[delta] 可以为负（删改）。
+  Future<void> bumpDailyWords(int projectId, int delta, {DateTime? at}) async {
+    if (delta == 0) return;
+    final day = dayKey(at ?? DateTime.now());
+    final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    await customStatement(
+      'INSERT INTO daily_words (project_id, day, words, updated_at) VALUES (?, ?, ?, ?) '
+      'ON CONFLICT(project_id, day) DO UPDATE SET '
+      'words = words + excluded.words, updated_at = excluded.updated_at',
+      [projectId, day, delta, nowSeconds],
+    );
+  }
+
+  /// 同步导入用：同一天取两边较大的净增。
+  ///
+  /// 直接相加会重复计数（两台设备同步同一段历史时各算一次），
+  /// 取最大值是保守而单调的选择，不会让日历倒流。
+  Future<void> setDailyWord(int projectId, String day, int words) async {
+    if (day.isEmpty) return;
+    final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    await customStatement(
+      'INSERT INTO daily_words (project_id, day, words, updated_at) VALUES (?, ?, ?, ?) '
+      'ON CONFLICT(project_id, day) DO UPDATE SET '
+      'words = MAX(words, excluded.words), updated_at = excluded.updated_at',
+      [projectId, day, words, nowSeconds],
+    );
+  }
+
+  Stream<List<DailyWord>> watchDailyWords(int projectId) => (select(dailyWords)
+        ..where((t) => t.projectId.equals(projectId))
+        ..orderBy([(t) => OrderingTerm(expression: t.day)]))
+      .watch();
+
+  Future<List<DailyWord>> dailyWordsOf(
+    int projectId, {
+    String? fromDay,
+    String? toDay,
+  }) {
+    final query = select(dailyWords)..where((t) => t.projectId.equals(projectId));
+    if (fromDay != null) query.where((t) => t.day.isBiggerOrEqualValue(fromDay));
+    if (toDay != null) query.where((t) => t.day.isSmallerOrEqualValue(toDay));
+    query.orderBy([(t) => OrderingTerm(expression: t.day)]);
+    return query.get();
+  }
+
+  Future<int> dailyWordTotal(int projectId, {String? fromDay, String? toDay}) async {
+    final rows = await dailyWordsOf(projectId, fromDay: fromDay, toDay: toDay);
+    return rows.fold<int>(0, (sum, row) => sum + row.words);
+  }
+
+  Future<void> setDailyGoal(int projectId, int goal) =>
+      (update(projects)..where((t) => t.id.equals(projectId)))
+          .write(ProjectsCompanion(dailyGoal: Value(goal)));
+
+  // ───────────────────────────── 情节线 ─────────────────────────────
+
+  Stream<List<Plotline>> watchPlotlines(int projectId) => (select(plotlines)
+        ..where((t) => t.projectId.equals(projectId))
+        ..orderBy([
+          (t) => OrderingTerm(expression: t.sort),
+          (t) => OrderingTerm(expression: t.id),
+        ]))
+      .watch();
+
+  Future<List<Plotline>> plotlinesOf(int projectId) => (select(plotlines)
+        ..where((t) => t.projectId.equals(projectId))
+        ..orderBy([(t) => OrderingTerm(expression: t.sort)]))
+      .get();
+
+  Future<int> createPlotline({
+    required int projectId,
+    required String title,
+    String color = '',
+  }) async {
+    final row = await customSelect(
+      'SELECT COALESCE(MAX(sort), -1) AS m FROM plotlines WHERE project_id = ?',
+      variables: [Variable.withInt(projectId)],
+      readsFrom: {plotlines},
+    ).getSingle();
+    return into(plotlines).insert(
+      PlotlinesCompanion.insert(
+        projectId: projectId,
+        title: title,
+        color: Value(color),
+        sort: Value((row.read<int?>('m') ?? -1) + 1),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> updatePlotline(Plotline row) =>
+      (update(plotlines)..where((t) => t.id.equals(row.id)))
+          .write(row.copyWith(updatedAt: Value(DateTime.now())));
+
+  Future<void> deletePlotline(int id) =>
+      (delete(plotlines)..where((t) => t.id.equals(id))).go();
+
+  Stream<List<PlotlineBeat>> watchBeats(int projectId) => (select(plotlineBeats)
+        ..where((t) => t.projectId.equals(projectId))
+        ..orderBy([(t) => OrderingTerm(expression: t.sort)]))
+      .watch();
+
+  Future<List<PlotlineBeat>> beatsOf(int projectId) =>
+      (select(plotlineBeats)..where((t) => t.projectId.equals(projectId))).get();
+
+  /// 矩阵里点一格：同一情节线 + 同一章只保留一条节拍（再点就是改内容）。
+  Future<int> upsertBeat({
+    int? id,
+    required int plotlineId,
+    required int projectId,
+    required int chapterId,
+    String label = '',
+    String kind = 'beat',
+  }) async {
+    if (id != null) {
+      await (update(plotlineBeats)..where((t) => t.id.equals(id))).write(
+        PlotlineBeatsCompanion(
+          label: Value(label),
+          kind: Value(kind),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+      return id;
+    }
+    final existing = await (select(plotlineBeats)
+          ..where((t) =>
+              t.plotlineId.equals(plotlineId) & t.chapterId.equals(chapterId)))
+        .getSingleOrNull();
+    if (existing != null) {
+      await (update(plotlineBeats)..where((t) => t.id.equals(existing.id))).write(
+        PlotlineBeatsCompanion(
+          label: Value(label),
+          kind: Value(kind),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+      return existing.id;
+    }
+    return into(plotlineBeats).insert(
+      PlotlineBeatsCompanion.insert(
+        plotlineId: plotlineId,
+        projectId: projectId,
+        chapterId: chapterId,
+        label: Value(label),
+        kind: Value(kind),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> deleteBeat(int id) =>
+      (delete(plotlineBeats)..where((t) => t.id.equals(id))).go();
+
+  // ───────────────────────────── 数值事实 ─────────────────────────────
+
+  Stream<List<EntityFact>> watchFactsOfEntity(int entityId) => (select(entityFacts)
+        ..where((t) => t.entityId.equals(entityId))
+        ..orderBy([(t) => OrderingTerm(expression: t.sinceChapter)]))
+      .watch();
+
+  Future<List<EntityFact>> factsOfEntity(int entityId) => (select(entityFacts)
+        ..where((t) => t.entityId.equals(entityId))
+        ..orderBy([(t) => OrderingTerm(expression: t.sinceChapter)]))
+      .get();
+
+  Future<List<EntityFact>> allFacts(int projectId) =>
+      (select(entityFacts)..where((t) => t.projectId.equals(projectId))).get();
+
+  Future<int> upsertFact({
+    int? id,
+    required int projectId,
+    required int entityId,
+    required String factKey,
+    String valueText = '',
+    double? numericValue,
+    int sinceChapter = 1,
+    String note = '',
+  }) async {
+    if (id != null) {
+      await (update(entityFacts)..where((t) => t.id.equals(id))).write(
+        EntityFactsCompanion(
+          factKey: Value(factKey),
+          valueText: Value(valueText),
+          numericValue: Value(numericValue),
+          sinceChapter: Value(sinceChapter),
+          note: Value(note),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+      return id;
+    }
+    return into(entityFacts).insert(
+      EntityFactsCompanion.insert(
+        projectId: projectId,
+        entityId: entityId,
+        factKey: factKey,
+        valueText: Value(valueText),
+        numericValue: Value(numericValue),
+        sinceChapter: Value(sinceChapter),
+        note: Value(note),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> deleteFact(int id) =>
+      (delete(entityFacts)..where((t) => t.id.equals(id))).go();
+
+  // ───────────────────────────── 事件（时间线） ─────────────────────────────
+
+  Stream<List<StoryEvent>> watchEvents(int projectId) => (select(events)
+        ..where((t) => t.projectId.equals(projectId))
+        ..orderBy([
+          (t) => OrderingTerm(expression: t.chapterId),
+          (t) => OrderingTerm(expression: t.order),
+          (t) => OrderingTerm(expression: t.id),
+        ]))
+      .watch();
+
+  Future<List<StoryEvent>> eventsOfChapter(int chapterId) => (select(events)
+        ..where((t) => t.chapterId.equals(chapterId))
+        ..orderBy([(t) => OrderingTerm(expression: t.order)]))
+      .get();
+
+  Future<int> createEvent({
+    required int projectId,
+    int? chapterId,
+    required String title,
+    String detail = '',
+    List<String> participants = const [],
+    String whenText = '',
+    String kind = 'plot',
+  }) async {
+    final row = await customSelect(
+      'SELECT COALESCE(MAX("order"), -1) AS m FROM events '
+      'WHERE project_id = ? AND chapter_id IS ?',
+      variables: [Variable.withInt(projectId), Variable.withInt(chapterId ?? -1)],
+      readsFrom: {events},
+    ).getSingle();
+    return into(events).insert(
+      EventsCompanion.insert(
+        projectId: projectId,
+        chapterId: Value(chapterId),
+        title: title,
+        detail: Value(detail),
+        participants: Value(jsonEncode(participants)),
+        whenText: Value(whenText),
+        kind: Value(kind),
+        order: Value((row.read<int?>('m') ?? -1) + 1),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> updateEvent(StoryEvent row) =>
+      (update(events)..where((t) => t.id.equals(row.id)))
+          .write(row.copyWith(updatedAt: Value(DateTime.now())));
+
+  Future<void> deleteEvent(int id) =>
+      (delete(events)..where((t) => t.id.equals(id))).go();
 
   // ───────────────────────────── 设置 ─────────────────────────────
 

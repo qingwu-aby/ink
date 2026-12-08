@@ -6,7 +6,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/palette.dart';
-import '../../core/widgets/common.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/export/export_service.dart';
 import '../../domain/graph/graph_image.dart';
@@ -36,11 +35,15 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
   @override
   Widget build(BuildContext context) {
     final project = ref.watch(projectProvider(widget.projectId)).value;
-    final chapters = ref.watch(chaptersProvider(widget.projectId)).value ?? const <Chapter>[];
-    final entities = ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
-    final relations = ref.watch(relationsProvider(widget.projectId)).value ?? const <Relation>[];
+    final chapters = ref.watch(chaptersProvider(widget.projectId)).value ??
+        const <Chapter>[];
+    final entities =
+        ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
+    final relations = ref.watch(relationsProvider(widget.projectId)).value ??
+        const <Relation>[];
     final foreshadows =
-        ref.watch(foreshadowsProvider(widget.projectId)).value ?? const <Foreshadow>[];
+        ref.watch(foreshadowsProvider(widget.projectId)).value ??
+            const <Foreshadow>[];
     final counts = ref.watch(mentionCountsProvider(widget.projectId)).value;
 
     final ready = project != null && counts != null && chapters.isNotEmpty;
@@ -67,7 +70,8 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
             subtitle: '${chapters.length} 章 · 章节标题与正文分行',
             busy: _busy == 'txt',
             enabled: ready,
-            onTap: () => _run('txt', () => ExportService.bookText(project!, chapters)),
+            onTap: () =>
+                _run('txt', () => ExportService.bookText(project!, chapters)),
           ),
           _ExportRow(
             icon: Icons.article_outlined,
@@ -75,7 +79,46 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
             subtitle: '带书名、简介与分级标题，适合放进笔记软件',
             busy: _busy == 'md',
             enabled: ready,
-            onTap: () => _run('md', () => ExportService.bookMarkdown(project!, chapters)),
+            onTap: () => _run(
+                'md', () => ExportService.bookMarkdown(project!, chapters)),
+          ),
+          _ExportRow(
+            icon: Icons.text_snippet_outlined,
+            title: 'Word 文档 (.docx)',
+            subtitle: '${chapters.length} 章 · 扉页、目录与分章排版',
+            busy: _busy == 'docx',
+            // 排版文档自带占位章，所以不要求“已有章节”，只要书还在就能导出。
+            enabled: project != null,
+            onTap: () => _runAsync(
+              'docx',
+              () async => ExportFile(
+                fileName: '${ExportService.safeName(project!.title)}.docx',
+                bytes: await ExportService.bookDocx(project, chapters),
+                mimeType: ExportService.docxMimeType,
+              ),
+            ),
+          ),
+          _ExportRow(
+            icon: Icons.menu_book_outlined,
+            title: '电子书 (.epub)',
+            subtitle: '${chapters.length} 章 · 带目录，适配阅读器',
+            busy: _busy == 'epub',
+            enabled: project != null,
+            onTap: () => _runAsync(
+              'epub',
+              () async => ExportFile(
+                fileName: '${ExportService.safeName(project!.title)}.epub',
+                bytes: await ExportService.bookEpub(project, chapters),
+                mimeType: ExportService.epubMimeType,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 4, left: 2),
+            child: Text(
+              'docx 适合投稿/编辑，epub 适合阅读器。',
+              style: context.texts.labelSmall,
+            ),
           ),
           const SizedBox(height: 16),
           _GroupLabel('数据表'),
@@ -87,7 +130,8 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
             enabled: project != null && counts != null,
             onTap: () => _run(
               'entities',
-              () => ExportService.entitiesCsv(project!, entities, relations, counts!),
+              () => ExportService.entitiesCsv(
+                  project!, entities, relations, counts!),
             ),
           ),
           _ExportRow(
@@ -96,7 +140,10 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
             subtitle: '${relations.length} 条，含方向与生效章节',
             busy: _busy == 'relations',
             enabled: project != null,
-            onTap: () => _run('relations', () => ExportService.relationsCsv(project!, entities, relations)),
+            onTap: () => _run(
+                'relations',
+                () =>
+                    ExportService.relationsCsv(project!, entities, relations)),
           ),
           _ExportRow(
             icon: Icons.bookmark_border,
@@ -104,14 +151,17 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
             subtitle: '${foreshadows.length} 条，标出回收状态',
             busy: _busy == 'foreshadows',
             enabled: project != null,
-            onTap: () => _run('foreshadows', () => ExportService.foreshadowsCsv(project!, foreshadows)),
+            onTap: () => _run('foreshadows',
+                () => ExportService.foreshadowsCsv(project!, foreshadows)),
           ),
           const SizedBox(height: 16),
           _GroupLabel('图像'),
           _ExportRow(
             icon: Icons.image_outlined,
             title: '图谱 PNG',
-            subtitle: entities.isEmpty ? '还没有实体' : '${entities.length} 个实体 · 2800×2000',
+            subtitle: entities.isEmpty
+                ? '还没有实体'
+                : '${entities.length} 个实体 · 2800×2000',
             busy: _busy == 'png',
             enabled: project != null && entities.isNotEmpty && counts != null,
             onTap: () => _runPng(project!, entities, relations, counts!),
@@ -130,6 +180,19 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
     setState(() => _busy = key);
     try {
       final file = build();
+      await _save(file);
+    } catch (error) {
+      if (mounted) _toast('导出失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  Future<void> _runAsync(
+      String key, Future<ExportFile> Function() build) async {
+    setState(() => _busy = key);
+    try {
+      final file = await build();
       await _save(file);
     } catch (error) {
       if (mounted) _toast('导出失败：$error');
@@ -188,11 +251,13 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   String _sizeText(int bytes) {
-    if (bytes >= 1024 * 1024) return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    if (bytes >= 1024 * 1024)
+      return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
     if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
     return '$bytes B';
   }
@@ -207,7 +272,8 @@ class _GroupLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8, left: 2),
-      child: Text(text, style: context.texts.labelMedium?.copyWith(letterSpacing: 1.2)),
+      child: Text(text,
+          style: context.texts.labelMedium?.copyWith(letterSpacing: 1.2)),
     );
   }
 }
@@ -246,7 +312,8 @@ class _ExportRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(icon, size: 19, color: active ? context.soft : context.muted),
+              Icon(icon,
+                  size: 19, color: active ? context.soft : context.muted),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -276,7 +343,9 @@ class _ExportRow extends StatelessWidget {
                 Icon(
                   Icons.file_download_outlined,
                   size: 18,
-                  color: active ? Theme.of(context).colorScheme.primary : context.muted,
+                  color: active
+                      ? Theme.of(context).colorScheme.primary
+                      : context.muted,
                 ),
             ],
           ),

@@ -23,8 +23,10 @@ class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final entities = ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
-    final relations = ref.watch(relationsProvider(widget.projectId)).value ?? const <Relation>[];
+    final entities =
+        ref.watch(entitiesProvider(widget.projectId)).value ?? const <Entity>[];
+    final relations = ref.watch(relationsProvider(widget.projectId)).value ??
+        const <Relation>[];
 
     final degree = <int, int>{};
     for (final r in relations) {
@@ -51,7 +53,8 @@ class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
     for (final entity in filtered) {
       grouped.putIfAbsent(EntityKind.parse(entity.kind), () => []).add(entity);
     }
-    final orderedKinds = EntityKind.values.where((k) => grouped.containsKey(k)).toList();
+    final orderedKinds =
+        EntityKind.values.where((k) => grouped.containsKey(k)).toList();
 
     return Scaffold(
       body: Column(
@@ -64,7 +67,8 @@ class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
                 hintText: '搜名字、别称、简介',
                 prefixIcon: const Icon(Icons.search, size: 19),
                 isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 fillColor: context.sunken,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -84,12 +88,14 @@ class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
                   selected: _kind == null,
                   onTap: () => setState(() => _kind = null),
                 ),
-                for (final kind in EntityKind.values.where((k) => (counts[k.key] ?? 0) > 0))
+                for (final kind
+                    in EntityKind.values.where((k) => (counts[k.key] ?? 0) > 0))
                   _FilterChipLabel(
                     label: '${kind.label} ${counts[kind.key]}',
                     selected: _kind == kind.key,
                     color: kind.color(Theme.of(context).brightness),
-                    onTap: () => setState(() => _kind = _kind == kind.key ? null : kind.key),
+                    onTap: () => setState(
+                        () => _kind = _kind == kind.key ? null : kind.key),
                   ),
               ],
             ),
@@ -119,11 +125,15 @@ class _EntitiesScreenState extends ConsumerState<EntitiesScreen> {
                           padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
                           child: Row(
                             children: [
-                              Icon(kind.icon, size: 13, color: kind.color(Theme.of(context).brightness)),
+                              Icon(kind.icon,
+                                  size: 13,
+                                  color:
+                                      kind.color(Theme.of(context).brightness)),
                               const SizedBox(width: 6),
                               Text(
                                 kind.label,
-                                style: context.texts.labelMedium?.copyWith(letterSpacing: 1.2),
+                                style: context.texts.labelMedium
+                                    ?.copyWith(letterSpacing: 1.2),
                               ),
                               const SizedBox(width: 8),
                               Expanded(child: Divider(color: context.border)),
@@ -184,7 +194,9 @@ class _FilterChipLabel extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected ? base.withValues(alpha: 0.14) : context.surface,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: selected ? base.withValues(alpha: 0.45) : context.border),
+            border: Border.all(
+                color:
+                    selected ? base.withValues(alpha: 0.45) : context.border),
           ),
           child: Text(
             label,
@@ -201,7 +213,8 @@ class _FilterChipLabel extends StatelessWidget {
 }
 
 class _EntityRow extends StatelessWidget {
-  const _EntityRow({required this.entity, required this.relationCount, required this.onTap});
+  const _EntityRow(
+      {required this.entity, required this.relationCount, required this.onTap});
 
   final Entity entity;
   final int relationCount;

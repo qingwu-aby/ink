@@ -1,4 +1,5 @@
-import '../../data/db/app_database.dart';
+﻿import '../../data/db/app_database.dart';
+import '../style/style_checker.dart';
 import '../taxonomy.dart';
 
 /// 校验严重级别。
@@ -66,6 +67,10 @@ class LintEngine {
     required List<Relation> relations,
     required List<Mention> mentions,
     required List<Foreshadow> foreshadows,
+    List<ReviewIssue> reviewIssues = const [],
+    List<StoryEvent> events = const [],
+    List<EntityFact> facts = const [],
+    StyleReport? style,
   }) {
     final findings = <LintFinding>[];
     final chapterIndex = {for (final c in chapters) c.id: c.index};
@@ -161,6 +166,7 @@ class LintEngine {
     // R5 伏笔超期未收
     for (final fs in foreshadows) {
       if (fs.resolvedChapter != null) continue;
+      if (fs.status == 'abandoned' || fs.status == 'resolved') continue;
       if (lastIndex - fs.plantedChapter < 3) continue;
       findings.add(LintFinding(
         rule: 'R5',
@@ -200,8 +206,113 @@ class LintEngine {
       }
     }
 
+    // R8 伏笔回收早于埋设
+    for (final fs in foreshadows) {
+      final resolved = fs.resolvedChapter;
+      if (resolved == null) continue;
+      if (resolved >= fs.plantedChapter) continue;
+      findings.add(LintFinding(
+        rule: 'R8',
+        level: LintLevel.issue,
+        title: '伏笔回收早于埋设',
+        detail: '「${fs.hook}」埋在第 ${fs.plantedChapter} 章，回收却记在第 $resolved 章。',
+        chapterIndex: resolved,
+      ));
+    }
+
+    // R9 事件参与者不在实体表里
+    final entityNames = {for (final e in entities) e.name.trim()};
+    for (final event in events) {
+      final names = _aliases(event.participants);
+      if (names.isEmpty) continue;
+      final missing = names.where((n) => !entityNames.contains(n)).toList();
+      if (missing.isEmpty) continue;
+      findings.add(LintFinding(
+        rule: 'R9',
+        level: LintLevel.hint,
+        title: '事件参与者还没建档案',
+        detail:
+            '事件「${event.title}」里的 ${missing.join('、')} 不在实体表中，时间线上没法参与关系校验。',
+        chapterIndex: chapterIndex[event.chapterId],
+      ));
+    }
+
+    // R10 同一实体的数值事实出现倒退（例：修为从金丹掉回炼气，却标的是更晚的章）
+    final factGroups = <String, List<EntityFact>>{};
+    for (final fact in facts) {
+      if (fact.numericValue == null) continue;
+      (factGroups['${fact.entityId}/${fact.factKey}'] ??= []).add(fact);
+    }
+    factGroups.forEach((key, list) {
+      final sorted = [...list]..sort((a, b) => a.sinceChapter.compareTo(b.sinceChapter));
+      for (var i = 1; i < sorted.length; i++) {
+        final prev = sorted[i - 1];
+        final current = sorted[i];
+        if (current.sinceChapter == prev.sinceChapter) continue;
+        if (current.numericValue! >= prev.numericValue!) continue;
+        final entity = entityById[current.entityId];
+        findings.add(LintFinding(
+          rule: 'R10',
+          level: LintLevel.warning,
+          title: '${entity?.name ?? '?'}的${current.factKey}倒退了',
+          detail:
+              '第 ${prev.sinceChapter} 章为 ${_fmt(prev.numericValue!)}，第 ${current.sinceChapter} 章变成 ${_fmt(current.numericValue!)}。'
+              '如果不是故意跌落，检查数值或章节标记。',
+          chapterIndex: current.sinceChapter,
+          entityId: current.entityId,
+        ));
+      }
+    });
+
+    // R11 AI 审校结论转成待办
+    for (final issue in reviewIssues) {
+      if (issue.status != 'open') continue;
+      findings.add(LintFinding(
+        rule: 'R11',
+        level: switch (issue.severity) {
+          'high' => LintLevel.issue,
+          'low' => LintLevel.hint,
+          _ => LintLevel.warning,
+        },
+        title: 'AI 审校：${issue.title}',
+        detail: issue.detail,
+        chapterIndex: chapterIndex[issue.chapterId],
+      ));
+    }
+
+    // R12 文风体检（只报最扎眼的两类，避免刷屏）
+    if (style != null) {
+      for (final hit in style.ranked.take(6)) {
+        final weight = hit.count >= 12
+            ? LintLevel.warning
+            : hit.count >= 5
+                ? LintLevel.hint
+                : null;
+        if (weight == null) continue;
+        findings.add(LintFinding(
+          rule: 'R12',
+          level: weight,
+          title: '文风：${hit.label}「${hit.phrase}」×${hit.count}',
+          detail: hit.sample.isEmpty
+              ? '全文出现 ${hit.count} 次，建议删减或替换。'
+              : '全文出现 ${hit.count} 次，例：${hit.sample}',
+        ));
+      }
+      if (style.totalWords > 600 && style.dialogueRatio < 0.05) {
+        findings.add(const LintFinding(
+          rule: 'R12',
+          level: LintLevel.hint,
+          title: '文风：几乎没有对话',
+          detail: '全文对话占比低于 5%，读起来容易像设定说明而非场景。',
+        ));
+      }
+    }
+
     return LintReport(findings).sorted();
   }
+
+  static String _fmt(double value) =>
+      value == value.roundToDouble() ? value.toInt().toString() : value.toString();
 
   static List<String> _aliases(String raw) {
     final text = raw.trim();

@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,11 +33,9 @@ class _SnapshotScreenState extends ConsumerState<SnapshotScreen> {
 
   ForceLayout? _fullLayout;
   Map<int, Entity> _entities = const {};
-  List<Relation> _relations = const [];
   List<Relation> _edgeRelations = const [];
   Map<int, int> _firstSeen = const {};
   Map<int, int> _mentionCounts = const {};
-  Map<int, int> _chaptersById = const {};
 
   String _signature = '';
   int _chapter = 1;
@@ -80,11 +78,9 @@ class _SnapshotScreenState extends ConsumerState<SnapshotScreen> {
     }
 
     _entities = scene.entityById;
-    _relations = relations;
     _edgeRelations = scene.edgeRelations;
     _firstSeen = firstSeen;
     _mentionCounts = counts;
-    _chaptersById = chapterIndexById;
     _fullLayout = layout;
 
     if (!_initialised) {

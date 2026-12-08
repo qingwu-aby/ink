@@ -10,6 +10,7 @@ Project project() => Project(
       genre: '武侠',
       synopsis: '前朝史官之子流落洛水城。',
       wordGoal: 120000,
+      dailyGoal: 0,
       createdAt: DateTime(2026),
       updatedAt: DateTime(2026),
     );
@@ -147,6 +148,7 @@ void main() {
           hook: '半页旧诏',
           plantedChapter: 1,
           resolvedChapter: null,
+          status: 'open',
           note: '',
         ),
       ]));

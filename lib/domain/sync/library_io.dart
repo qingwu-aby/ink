@@ -31,6 +31,15 @@ class ImportOutcome {
   bool get changed => created.isNotEmpty || updated.isNotEmpty || removed.isNotEmpty;
 }
 
+/// 每章最多同步多少个历史版本。
+///
+/// 版本是"后悔药"，不是主数据：同步太多会让 JSON 文件无限膨胀，
+/// 而真正需要跨设备恢复的通常只是最近几次改动。
+const int kSyncVersionsPerChapter = 5;
+
+/// 码字日历只同步最近多少天：再久远的日更记录对写作没意义了。
+const int kSyncDailyWordDays = 400;
+
 /// 把本地书库导出成一份可同步的快照。
 Future<LibraryBundle> exportLibrary(
   AppDatabase db, {
@@ -40,9 +49,10 @@ Future<LibraryBundle> exportLibrary(
   await db.ensureSyncIds();
   final projects = await db.allProjects();
   final bundles = <ProjectBundle>[];
+  final stamp = now ?? DateTime.now();
 
   // 一年前的删除记录不再携带：再久的设备离线回来，也认不出那本书了
-  final cutoff = (now ?? DateTime.now()).toUtc().subtract(const Duration(days: 365));
+  final cutoff = stamp.toUtc().subtract(const Duration(days: 365));
   final tombstones = [
     for (final tombstone in await db.allTombstones())
       if (tombstone.deletedAt.toUtc().isAfter(cutoff))
@@ -61,23 +71,71 @@ Future<LibraryBundle> exportLibrary(
     final foreshadows = await db.foreshadowsOf(project.id);
     final byId = {for (final entity in entities) entity.id: entity};
 
+    // 审校结果按章分组，避免每章再查一次全表
+    final reviewByChapter = <int, List<ReviewIssue>>{};
+    for (final issue in await db.reviewIssuesOf(project.id)) {
+      reviewByChapter.putIfAbsent(issue.chapterId, () => []).add(issue);
+    }
+
+    final chapterBundles = <ChapterBundle>[];
+    for (final chapter in chapters) {
+      final scenes = await db.scenesOfChapter(chapter.id);
+      final versions = await db.versionsOf(chapter.id);
+      chapterBundles.add(ChapterBundle(
+        index: chapter.index,
+        title: chapter.title,
+        body: chapter.body,
+        status: chapter.status,
+        note: chapter.note,
+        scenes: [
+          for (final scene in scenes)
+            SceneBundle(
+              title: scene.title,
+              goal: scene.goal,
+              conflict: scene.conflict,
+              outcome: scene.outcome,
+              pov: scene.pov,
+              status: scene.status,
+              note: scene.note,
+              sort: scene.index,
+            ),
+        ],
+        versions: [
+          for (final version in versions.take(kSyncVersionsPerChapter))
+            VersionBundle(
+              body: version.body,
+              wordCount: version.wordCount,
+              source: version.source,
+              createdAt: version.createdAt,
+            ),
+        ],
+        reviewIssues: [
+          for (final issue in reviewByChapter[chapter.id] ?? const <ReviewIssue>[])
+            ReviewIssueBundle(
+              title: issue.title,
+              detail: issue.detail,
+              severity: issue.severity,
+              status: issue.status,
+              fingerprint: issue.fingerprint,
+              createdAt: issue.createdAt,
+            ),
+        ],
+      ));
+    }
+
+    final plotlines = await db.plotlinesOf(project.id);
+    final beats = await db.beatsOf(project.id);
+    final chapterIdToIndex = {for (final chapter in chapters) chapter.id: chapter.index};
+
     bundles.add(ProjectBundle(
       syncId: project.syncId ?? '',
       title: project.title,
       genre: project.genre,
       synopsis: project.synopsis,
       wordGoal: project.wordGoal,
+      dailyGoal: project.dailyGoal,
       updatedAt: project.updatedAt,
-      chapters: [
-        for (final chapter in chapters)
-          ChapterBundle(
-            index: chapter.index,
-            title: chapter.title,
-            body: chapter.body,
-            status: chapter.status,
-            note: chapter.note,
-          ),
-      ],
+      chapters: chapterBundles,
       entities: [
         for (final entity in entities)
           EntityBundle(
@@ -88,6 +146,17 @@ Future<LibraryBundle> exportLibrary(
             importance: entity.importance,
             status: entity.status,
             deathChapter: entity.deathChapter,
+            tags: parseStringList(entity.tags),
+            facts: [
+              for (final fact in await db.factsOfEntity(entity.id))
+                FactBundle(
+                  factKey: fact.factKey,
+                  valueText: fact.valueText,
+                  numericValue: fact.numericValue,
+                  sinceChapter: fact.sinceChapter,
+                  note: fact.note,
+                ),
+            ],
           ),
       ],
       relations: [
@@ -111,7 +180,45 @@ Future<LibraryBundle> exportLibrary(
             plantedChapter: item.plantedChapter,
             resolvedChapter: item.resolvedChapter,
             note: item.note,
+            status: item.status,
           ),
+      ],
+      events: [
+        for (final event in await db.eventsOf(project.id))
+          EventBundle(
+            title: event.title,
+            chapterIndex: event.chapterId == null ? null : chapterIdToIndex[event.chapterId],
+            detail: event.detail,
+            participants: parseStringList(event.participants),
+            whenText: event.whenText,
+            kind: event.kind,
+            order: event.order,
+          ),
+      ],
+      plotlines: [
+        for (final line in plotlines)
+          PlotlineBundle(
+            title: line.title,
+            color: line.color,
+            sort: line.sort,
+            beats: [
+              for (final beat in beats)
+                if (beat.plotlineId == line.id && chapterIdToIndex[beat.chapterId] != null)
+                  BeatBundle(
+                    chapterIndex: chapterIdToIndex[beat.chapterId]!,
+                    label: beat.label,
+                    kind: beat.kind,
+                    sort: beat.sort,
+                  ),
+            ],
+          ),
+      ],
+      dailyWords: [
+        for (final row in await db.dailyWordsOf(
+          project.id,
+          fromDay: _dayKey(stamp.subtract(const Duration(days: kSyncDailyWordDays))),
+        ))
+          DailyWordBundle(day: row.day, words: row.words),
       ],
     ));
   }
@@ -120,7 +227,7 @@ Future<LibraryBundle> exportLibrary(
     projects: bundles,
     tombstones: tombstones,
     deviceId: deviceId,
-    exportedAt: (now ?? DateTime.now()).toUtc(),
+    exportedAt: stamp.toUtc(),
   );
 }
 
@@ -226,12 +333,16 @@ Future<int> importProjectCopy(
       genre: bundle.genre,
       synopsis: bundle.synopsis,
       wordGoal: bundle.wordGoal,
+      dailyGoal: bundle.dailyGoal,
       updatedAt: bundle.updatedAt,
       deletedAt: bundle.deletedAt,
       chapters: bundle.chapters,
       entities: bundle.entities,
       relations: bundle.relations,
       foreshadows: bundle.foreshadows,
+      events: bundle.events,
+      plotlines: bundle.plotlines,
+      dailyWords: bundle.dailyWords,
     ),
   );
 }
@@ -245,6 +356,7 @@ Future<int> _insertProject(AppDatabase db, ProjectBundle bundle) async {
             genre: Value(bundle.genre),
             synopsis: Value(bundle.synopsis),
             wordGoal: Value(bundle.wordGoal),
+            dailyGoal: Value(bundle.dailyGoal),
             createdAt: Value(bundle.updatedAt),
             updatedAt: Value(bundle.updatedAt),
             deletedAt: Value(bundle.deletedAt),
@@ -263,19 +375,26 @@ Future<void> _overwriteProject(AppDatabase db, int projectId, ProjectBundle bund
         genre: Value(bundle.genre),
         synopsis: Value(bundle.synopsis),
         wordGoal: Value(bundle.wordGoal),
+        dailyGoal: Value(bundle.dailyGoal),
         updatedAt: Value(bundle.updatedAt),
         deletedAt: Value(bundle.deletedAt),
       ),
     );
-    // 先清空子表再重建，避免 id 对不上导致的错位
+    // 先清空子表再重建，避免 id 对不上导致的错位。
+    // scenes / beats / versions / reviewIssues 都挂在 chapters 上并有级联删除，
+    // 所以删章就够了；这里显式删一遍让意图更清楚，也防外键级联被关掉。
     await (db.delete(db.chapters)..where((t) => t.projectId.equals(projectId))).go();
     await (db.delete(db.entities)..where((t) => t.projectId.equals(projectId))).go();
     await (db.delete(db.foreshadows)..where((t) => t.projectId.equals(projectId))).go();
+    await (db.delete(db.plotlines)..where((t) => t.projectId.equals(projectId))).go();
+    await (db.delete(db.events)..where((t) => t.projectId.equals(projectId))).go();
+    await (db.delete(db.dailyWords)..where((t) => t.projectId.equals(projectId))).go();
     await _writeChildren(db, projectId, bundle);
   });
 }
 
 Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle) async {
+  final stamp = bundle.updatedAt;
   final nameToId = <String, int>{};
   for (final entity in bundle.entities) {
     final name = entity.name.trim();
@@ -290,10 +409,27 @@ Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle)
             importance: Value(entity.importance),
             status: Value(entity.status),
             deathChapter: Value(entity.deathChapter),
-            updatedAt: Value(bundle.updatedAt),
+            tags: Value(jsonEncode(entity.tags)),
+            updatedAt: Value(stamp),
           ),
         );
     nameToId[name] = id;
+
+    for (final fact in entity.facts) {
+      if (fact.factKey.trim().isEmpty) continue;
+      await db.into(db.entityFacts).insert(
+            EntityFactsCompanion.insert(
+              projectId: projectId,
+              entityId: id,
+              factKey: fact.factKey,
+              valueText: Value(fact.valueText),
+              numericValue: Value(fact.numericValue),
+              sinceChapter: Value(fact.sinceChapter),
+              note: Value(fact.note),
+              updatedAt: Value(stamp),
+            ),
+          );
+    }
   }
 
   for (final relation in bundle.relations) {
@@ -311,7 +447,7 @@ Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle)
             note: Value(relation.note),
             validFrom: Value(relation.validFrom),
             validTo: Value(relation.validTo),
-            updatedAt: Value(bundle.updatedAt),
+            updatedAt: Value(stamp),
           ),
         );
   }
@@ -325,6 +461,8 @@ Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle)
             plantedChapter: Value(item.plantedChapter),
             resolvedChapter: Value(item.resolvedChapter),
             note: Value(item.note),
+            status: Value(item.status),
+            updatedAt: Value(stamp),
           ),
         );
   }
@@ -333,6 +471,7 @@ Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle)
   final entities = await db.entitiesOf(projectId);
   final matcher = entities.isEmpty ? null : EntityMatcher(entities);
 
+  final indexToChapterId = <int, int>{};
   for (final chapter in bundle.chapters) {
     final chapterId = await db.into(db.chapters).insert(
           ChaptersCompanion.insert(
@@ -343,9 +482,10 @@ Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle)
             status: Value(chapter.status),
             wordCount: Value(countWords(chapter.body)),
             note: Value(chapter.note),
-            updatedAt: Value(bundle.updatedAt),
+            updatedAt: Value(stamp),
           ),
         );
+    indexToChapterId[chapter.index] = chapterId;
     if (matcher != null) {
       await db.replaceMentions(chapterId, matcher.scan(chapter.body));
     }
@@ -354,5 +494,113 @@ Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle)
       projectId: projectId,
       body: chapter.body,
     );
+
+    for (final (i, scene) in chapter.scenes.indexed) {
+      await db.into(db.scenes).insert(
+            ScenesCompanion.insert(
+              projectId: projectId,
+              chapterId: chapterId,
+              index: i,
+              title: Value(scene.title),
+              goal: Value(scene.goal),
+              conflict: Value(scene.conflict),
+              outcome: Value(scene.outcome),
+              pov: Value(scene.pov),
+              status: Value(scene.status),
+              note: Value(scene.note),
+              updatedAt: Value(stamp),
+            ),
+          );
+    }
+
+    for (final version in chapter.versions) {
+      await db.into(db.chapterVersions).insert(
+            ChapterVersionsCompanion.insert(
+              projectId: projectId,
+              chapterId: chapterId,
+              body: version.body,
+              wordCount: Value(version.wordCount),
+              source: Value(version.source),
+              createdAt: Value(version.createdAt),
+            ),
+          );
+    }
+
+    for (final issue in chapter.reviewIssues) {
+      if (issue.title.trim().isEmpty) continue;
+      await db.into(db.reviewIssues).insert(
+            ReviewIssuesCompanion.insert(
+              projectId: projectId,
+              chapterId: chapterId,
+              title: issue.title,
+              detail: Value(issue.detail),
+              severity: Value(issue.severity),
+              status: Value(issue.status),
+              fingerprint: Value(issue.fingerprint),
+              createdAt: Value(issue.createdAt ?? stamp),
+              updatedAt: Value(stamp),
+            ),
+          );
+    }
+  }
+
+  // 情节线：先建线，再按章节序号把节拍挂到对应章上
+  for (final line in bundle.plotlines) {
+    if (line.title.trim().isEmpty) continue;
+    final plotlineId = await db.into(db.plotlines).insert(
+          PlotlinesCompanion.insert(
+            projectId: projectId,
+            title: line.title,
+            color: Value(line.color),
+            sort: Value(line.sort),
+            updatedAt: Value(stamp),
+          ),
+        );
+    for (final beat in line.beats) {
+      final chapterId = indexToChapterId[beat.chapterIndex];
+      // 章节对不上就丢弃这条节拍：宁可少一格，也不要挂错章
+      if (chapterId == null) continue;
+      await db.into(db.plotlineBeats).insert(
+            PlotlineBeatsCompanion.insert(
+              plotlineId: plotlineId,
+              projectId: projectId,
+              chapterId: chapterId,
+              label: Value(beat.label),
+              kind: Value(beat.kind),
+              sort: Value(beat.sort),
+              updatedAt: Value(stamp),
+            ),
+          );
+    }
+  }
+
+  // 事件：chapterIndex 为空的是前史/设定事件
+  for (final event in bundle.events) {
+    if (event.title.trim().isEmpty) continue;
+    final chapterId = event.chapterIndex == null ? null : indexToChapterId[event.chapterIndex];
+    await db.into(db.events).insert(
+          EventsCompanion.insert(
+            projectId: projectId,
+            chapterId: Value(chapterId),
+            title: event.title,
+            detail: Value(event.detail),
+            participants: Value(jsonEncode(event.participants)),
+            whenText: Value(event.whenText),
+            kind: Value(event.kind),
+            order: Value(event.order),
+            updatedAt: Value(stamp),
+          ),
+        );
+  }
+
+  // 码字日历：同一天取两边较大的为净增（避免两台设备各写一半导致翻倍/丢失）
+  for (final row in bundle.dailyWords) {
+    if (row.day.isEmpty) continue;
+    await db.setDailyWord(projectId, row.day, row.words);
   }
 }
+
+String _dayKey(DateTime time) =>
+    '${time.year.toString().padLeft(4, '0')}-'
+    '${time.month.toString().padLeft(2, '0')}-'
+    '${time.day.toString().padLeft(2, '0')}';

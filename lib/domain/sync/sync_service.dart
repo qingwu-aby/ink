@@ -66,7 +66,7 @@ Future<SyncOutcome> runSync({
     }
 
     if (conflicts.isNotEmpty) {
-      await _applyResolutions(db, localNow, remote, conflicts, resolutions!);
+      await _applyResolutions(db, remote, conflicts, resolutions!);
       notes.add('已按你的选择处理 ${conflicts.length} 处冲突');
       localNow = await exportLibrary(db, deviceId: deviceId, now: now);
     }
@@ -203,18 +203,15 @@ List<SyncConflict> _detectConflicts(
 /// 按作者的选择把冲突摊平，让后面的常规合并能自然地走完。
 Future<void> _applyResolutions(
   AppDatabase db,
-  LibraryBundle local,
   LibraryBundle remote,
   List<SyncConflict> conflicts,
   Map<String, ConflictResolution> resolutions,
 ) async {
   final remoteById = {for (final project in remote.projects) project.syncId: project};
-  final localById = {for (final project in local.projects) project.syncId: project};
 
   for (final conflict in conflicts) {
     final choice = resolutions[conflict.syncId] ?? ConflictResolution.keepBoth;
     final remoteProject = remoteById[conflict.syncId];
-    final localProject = localById[conflict.syncId];
     final localRow = await db.projectBySyncId(conflict.syncId);
 
     switch (choice) {

@@ -2,17 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/ai/candidates_screen.dart';
+import '../../features/ai/review_screen.dart';
+import '../../features/editor/chapter_versions_screen.dart';
 import '../../features/editor/editor_screen.dart';
 import '../../features/entities/entity_editor_screen.dart';
+import '../../features/foreshadow/foreshadow_screen.dart';
+import '../../features/graph/entity_heatmap_screen.dart';
 import '../../features/import/import_screen.dart';
 import '../../features/library/library_screen.dart';
 import '../../features/library/trash_screen.dart';
+import '../../features/lint/lint_screen.dart';
+import '../../features/outline/beat_matrix_screen.dart';
+import '../../features/outline/scene_board_screen.dart';
 import '../../features/project/project_shell.dart';
+import '../../features/settings/backup_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/settings/sync_screen.dart';
 import '../../features/search/search_screen.dart';
 import '../../features/snapshot/snapshot_screen.dart';
+import '../../features/stats/stats_screen.dart';
+import '../../features/style/style_screen.dart';
 import '../../features/suggest/suggestions_screen.dart';
+import '../../features/timeline/events_screen.dart';
 import '../../features/timeline/timeline_screen.dart';
 
 int _intParam(GoRouterState state, String name) =>
@@ -39,6 +51,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SyncScreen(),
       ),
       GoRoute(
+        path: '/settings/backup',
+        builder: (context, state) => const BackupScreen(),
+      ),
+      GoRoute(
         path: '/p/:pid',
         builder: (context, state) => ProjectShell(projectId: _intParam(state, 'pid')),
       ),
@@ -58,8 +74,55 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/p/:pid/chapter/:cid/versions',
+        builder: (context, state) => ChapterVersionsScreen(
+          projectId: _intParam(state, 'pid'),
+          chapterId: _intParam(state, 'cid'),
+        ),
+      ),
+      GoRoute(
         path: '/p/:pid/suggestions',
         builder: (context, state) => SuggestionsScreen(projectId: _intParam(state, 'pid')),
+      ),
+      GoRoute(
+        path: '/p/:pid/stats',
+        builder: (context, state) => StatsScreen(projectId: _intParam(state, 'pid')),
+      ),
+      GoRoute(
+        path: '/p/:pid/lint',
+        builder: (context, state) => LintScreen(projectId: _intParam(state, 'pid')),
+      ),
+      GoRoute(
+        path: '/p/:pid/review',
+        builder: (context, state) => ReviewScreen(projectId: _intParam(state, 'pid')),
+      ),
+      GoRoute(
+        path: '/p/:pid/style',
+        builder: (context, state) => StyleScreen(projectId: _intParam(state, 'pid')),
+      ),
+      GoRoute(
+        path: '/p/:pid/scenes',
+        builder: (context, state) => SceneBoardScreen(projectId: _intParam(state, 'pid')),
+      ),
+      GoRoute(
+        path: '/p/:pid/beats',
+        builder: (context, state) => BeatMatrixScreen(projectId: _intParam(state, 'pid')),
+      ),
+      GoRoute(
+        path: '/p/:pid/events',
+        builder: (context, state) => EventsScreen(projectId: _intParam(state, 'pid')),
+      ),
+      GoRoute(
+        path: '/p/:pid/foreshadows',
+        builder: (context, state) => ForeshadowScreen(projectId: _intParam(state, 'pid')),
+      ),
+      GoRoute(
+        path: '/p/:pid/candidates',
+        builder: (context, state) => CandidatesScreen(projectId: _intParam(state, 'pid')),
+      ),
+      GoRoute(
+        path: '/p/:pid/heatmap',
+        builder: (context, state) => EntityHeatmapScreen(projectId: _intParam(state, 'pid')),
       ),
       GoRoute(
         path: '/p/:pid/search',

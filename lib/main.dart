@@ -1,13 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'data/db/app_database.dart';
+import 'domain/backup/backup_service.dart';
 import 'domain/seed/demo_seed.dart';
 import 'providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 备份恢复：有「下次启动导入」标记时先换库文件，再打开数据库。
+  // 必须在 AppDatabase() 之前，否则 Windows 上 sqlite 已占住文件。
+  await _applyPendingImport();
 
   final db = AppDatabase();
   try {
@@ -37,4 +44,25 @@ Future<void> main() async {
       child: const MopuApp(),
     ),
   );
+}
+
+/// 有「下次启动导入」标记就在开库前换掉 mopu.sqlite。
+///
+/// 任何异常都吞掉：导入失败绝不能挡住启动，标记保留、下次启动重试。
+Future<void> _applyPendingImport() async {
+  try {
+    final support = await BackupService.defaultSupportDirectory();
+    final dbFile = File(
+      '${support.path}${Platform.pathSeparator}${BackupService.dbFileName}',
+    );
+    final applied = await BackupService.applyPendingImportOnStartup(
+      supportDir: support,
+      dbFile: dbFile,
+    );
+    if (applied) {
+      debugPrint('[backup] 待导入备份已生效，旧库留在 ${dbFile.path}.bak-*');
+    }
+  } catch (error) {
+    debugPrint('[backup] 启动期导入失败：$error');
+  }
 }
