@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kedao/data/db/app_database.dart';
 import 'package:kedao/domain/outline/book_outline_import.dart';
 import 'package:kedao/domain/outline/book_outline_parser.dart';
+import 'package:kedao/domain/sync/library_codec.dart';
 import 'package:kedao/domain/sync/library_io.dart';
+import 'package:kedao/domain/text/mention_backfill.dart';
 
 AppDatabase _open() => AppDatabase.forTesting(NativeDatabase.memory());
 
@@ -42,6 +44,41 @@ void main() {
       expect(await db.chaptersWithoutMentions(), isEmpty);
     });
 
+    test('saveChapterContent 拒绝跨项目章节 ID', () async {
+      final db = _open();
+      addTearDown(db.close);
+      final ownerProjectId = await db.createProject(title: '所属书');
+      final otherProjectId = await db.createProject(title: '另一部书');
+      final chapterId = await db.createChapter(projectId: ownerProjectId, title: '第一章');
+
+      await expectLater(
+        db.saveChapterContent(
+          chapterId: chapterId,
+          projectId: otherProjectId,
+          body: '不应写入',
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect((await db.getChapter(chapterId))!.body, isEmpty);
+    });
+
+    test('提及补建游标越过无命中章节，不会阻塞后续章节', () async {
+      final db = _open();
+      addTearDown(db.close);
+      final projectId = await db.createProject(title: '书');
+      final entityId = await db.createEntity(projectId: projectId, name: '顾识');
+      await db.createChapter(projectId: projectId, title: '空章', body: '没有命中');
+      final matchingChapterId = await db.createChapter(
+        projectId: projectId,
+        title: '命中章',
+        body: '顾识出现了。',
+      );
+
+      expect(await backfillMentions(db, limit: 1), 0);
+      expect(await backfillMentions(db, limit: 1), 1);
+      expect((await db.mentionsOfChapter(matchingChapterId)).single.entityId, entityId);
+    });
+
     test('冲突副本（importProjectCopy）带上卷结构与总纲', () async {
       final db = _open();
       addTearDown(db.close);
@@ -71,6 +108,25 @@ void main() {
       expect(volumes.single.realmSpan, '蕴灵 → 铭印');
       expect((await db.bookPlanOf(copyId))?.logline, '底层杂役一步步撬动天条。');
       expect(await db.chaptersOf(copyId), hasLength(1));
+    });
+
+    test('v4 快照显式删除总纲后，覆盖会清掉本地旧总纲', () async {
+      final db = _open();
+      addTearDown(db.close);
+      final projectId = await db.createProject(title: '书');
+      await db.saveBookPlan(projectId: projectId, logline: '旧总纲');
+
+      final exported = await exportLibrary(db, deviceId: 'test-device');
+      final json = exported.toJson();
+      final projectJson = (json['projects'] as List).single as Map<String, dynamic>;
+      projectJson.remove('bookPlan');
+      projectJson['updatedAt'] = DateTime.now()
+          .add(const Duration(minutes: 10))
+          .toUtc()
+          .toIso8601String();
+      await importLibrary(db, LibraryBundle.fromJson(json));
+
+      expect(await db.bookPlanOf(projectId), isNull);
     });
 
     test('删书（purgeProject）写墓碑并清掉项目行', () async {

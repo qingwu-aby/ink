@@ -81,6 +81,14 @@ void main() {
     test('空实体表直接返回空', () {
       expect(EntityMatcher(const []).scan('随便什么文字').isEmpty, isTrue);
     });
+
+    test('大小写不敏感命中且坏别名不会让匹配器崩溃', () {
+      final matcher = EntityMatcher([
+        entity(10, 'Alice', aliases: '['),
+      ]);
+      expect(matcher.scan('ALICE').single.entityId, 10);
+      expect(matcher.scan('['), isEmpty);
+    });
   });
 
   group('力导向布局', () {

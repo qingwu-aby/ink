@@ -49,7 +49,9 @@ class LibraryBundle {
   static LibraryBundle fromJson(Map<String, dynamic> json) {
     final rawProjects = json['projects'];
     return LibraryBundle(
-      version: _int(json['version'], kLibraryFormatVersion),
+      // 没有 version 字段的历史文件按 v1 处理；不能把缺失字段误判为
+      // 当前格式，否则导入旧快照时会把本地新增结构（如书级总纲）当成删除。
+      version: _int(json['version'], 1),
       deviceId: '${json['deviceId'] ?? ''}',
       exportedAt: DateTime.tryParse('${json['exportedAt'] ?? ''}') ?? DateTime.now().toUtc(),
       projects: [

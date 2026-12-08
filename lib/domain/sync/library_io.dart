@@ -347,7 +347,12 @@ Future<ImportOutcome> importLibrary(AppDatabase db, LibraryBundle bundle) async 
       continue;
     }
     if (remote.updatedAt.isAfter(local.updatedAt)) {
-      await _overwriteProject(db, local.id, remote);
+      await _overwriteProject(
+        db,
+        local.id,
+        remote,
+        clearMissingBookPlan: bundle.version >= 4,
+      );
       updated.add(remote.title);
     } else {
       skipped.add(remote.title);
@@ -364,13 +369,22 @@ Future<ImportOutcome> importLibrary(AppDatabase db, LibraryBundle bundle) async 
 }
 
 /// 冲突时选「用远端的」：不管时间戳，直接用远端覆盖本地。
-Future<void> forcePullProject(AppDatabase db, ProjectBundle bundle) async {
+Future<void> forcePullProject(
+  AppDatabase db,
+  ProjectBundle bundle, {
+  bool clearMissingBookPlan = true,
+}) async {
   final local = await db.projectBySyncId(bundle.syncId);
   if (local == null) {
     await _insertProject(db, bundle);
     return;
   }
-  await _overwriteProject(db, local.id, bundle);
+  await _overwriteProject(
+    db,
+    local.id,
+    bundle,
+    clearMissingBookPlan: clearMissingBookPlan,
+  );
 }
 
 /// 冲突时选「两个都留」：把远端那份存成一本新书，换一个 syncId。
@@ -426,7 +440,12 @@ Future<int> _insertProject(AppDatabase db, ProjectBundle bundle) async {
   });
 }
 
-Future<void> _overwriteProject(AppDatabase db, int projectId, ProjectBundle bundle) async {
+Future<void> _overwriteProject(
+  AppDatabase db,
+  int projectId,
+  ProjectBundle bundle, {
+  required bool clearMissingBookPlan,
+}) async {
   await db.transaction(() async {
     // 远端快照只带最近 kSyncVersionsPerChapter 条历史版本；先把本地多出来的
     // 按章节序号留住，覆盖完成后再并回去，避免「用远端覆盖」丢掉几十条历史。
@@ -455,7 +474,12 @@ Future<void> _overwriteProject(AppDatabase db, int projectId, ProjectBundle bund
     await (db.delete(db.events)..where((t) => t.projectId.equals(projectId))).go();
     // 码字日历不删：下面的 setDailyWord 按「两边取大」合并，删掉会把本地
     // 独有的天数抹掉（远端快照只带最近 400 天）。
-    await _writeChildren(db, projectId, bundle);
+    await _writeChildren(
+      db,
+      projectId,
+      bundle,
+      clearMissingBookPlan: clearMissingBookPlan,
+    );
     await _restorePreservedVersions(db, projectId, preserved);
     // 时间戳必须保持远端快照里的值：saveBookPlan 会顺带抬 updatedAt，
     // 不还原的话下一次同步会把这次「拉取」误判成本地改动，引发假冲突。
@@ -537,7 +561,12 @@ Future<void> _restorePreservedVersions(
   }
 }
 
-Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle) async {
+Future<void> _writeChildren(
+  AppDatabase db,
+  int projectId,
+  ProjectBundle bundle, {
+  bool clearMissingBookPlan = true,
+}) async {
   final stamp = bundle.updatedAt;
 
   // 卷先落地：章要靠「卷序」找到自己的卷，所以下面用 index → 本地 id 的映射
@@ -577,6 +606,10 @@ Future<void> _writeChildren(AppDatabase db, int projectId, ProjectBundle bundle)
       // 还原时项目 updatedAt 用快照里的值，不能被这里抬成本机当前时间。
       touchProjectAfter: false,
     );
+  } else if (clearMissingBookPlan) {
+    // 当前格式中省略 bookPlan 明确表示总纲为空；覆盖时不能把本地旧总纲
+    // 留成幽灵数据，否则两端导出永远无法收敛到同一份快照。
+    await db.deleteBookPlan(projectId);
   }
 
   final nameToId = <String, int>{};

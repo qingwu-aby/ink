@@ -241,7 +241,13 @@ Future<void> _applyResolutions(
 
     switch (choice) {
       case ConflictResolution.keepRemote:
-        if (remoteProject != null) await forcePullProject(db, remoteProject);
+        if (remoteProject != null) {
+          await forcePullProject(
+            db,
+            remoteProject,
+            clearMissingBookPlan: remote.version >= 4,
+          );
+        }
       case ConflictResolution.keepLocal:
         // 抬一下时间戳，让本地在合并里胜出
         if (localRow != null) await db.touchProject(localRow.id);

@@ -295,6 +295,7 @@ class AppDatabase extends _$AppDatabase {
   /// 打上标记后只在第一次（或同步整库还原清标记后）跑。
   static const String _ftsBackfillKey = 'fts_backfilled_v1';
   static const String _paragraphBackfillKey = 'paragraphs_backfilled_v1';
+  static const String _mentionsBackfillKey = 'mentions_backfilled_v1';
 
   /// FTS5 是否可用。极少数裁剪过的 sqlite 构建没有 FTS5，此时检索退回 LIKE。
   bool _ftsAvailable = false;
@@ -758,6 +759,9 @@ class AppDatabase extends _$AppDatabase {
       final row = await (select(chapters)..where((t) => t.id.equals(chapterId)))
           .getSingleOrNull();
       if (row == null) return;
+      if (row.projectId != projectId) {
+        throw StateError('章节不属于指定项目');
+      }
       final next = _count(body);
       await (update(chapters)..where((t) => t.id.equals(chapterId))).write(
         ChaptersCompanion(
@@ -770,10 +774,10 @@ class AppDatabase extends _$AppDatabase {
         await bumpDailyWords(projectId, next - row.wordCount);
       }
       if (mentions != null) {
-        await replaceMentions(chapterId, mentions);
+        await _replaceMentions(chapterId, mentions);
       }
       if (reindex) {
-        await reindexParagraphs(
+        await _reindexParagraphs(
           chapterId: chapterId,
           projectId: projectId,
           body: body,
@@ -993,20 +997,22 @@ class AppDatabase extends _$AppDatabase {
 
   /// 全文重建某一章的提及（保存时调用）。
   Future<void> replaceMentions(int chapterId, List<MentionSpan> spans) async {
-    await transaction(() async {
-      await (delete(mentions)..where((t) => t.chapterId.equals(chapterId))).go();
-      if (spans.isEmpty) return;
-      await batch((b) => b.insertAll(
-            mentions,
-            spans.map((s) => MentionsCompanion.insert(
-                  chapterId: chapterId,
-                  entityId: s.entityId,
-                  start: s.start,
-                  end: s.end,
-                  surface: Value(s.surface),
-                )),
-          ));
-    });
+    await transaction(() => _replaceMentions(chapterId, spans));
+  }
+
+  Future<void> _replaceMentions(int chapterId, List<MentionSpan> spans) async {
+    await (delete(mentions)..where((t) => t.chapterId.equals(chapterId))).go();
+    if (spans.isEmpty) return;
+    await batch((b) => b.insertAll(
+          mentions,
+          spans.map((s) => MentionsCompanion.insert(
+                chapterId: chapterId,
+                entityId: s.entityId,
+                start: s.start,
+                end: s.end,
+                surface: Value(s.surface),
+              )),
+        ));
   }
 
   // ───────────────────────────── 段落索引 ─────────────────────────────
@@ -1017,35 +1023,50 @@ class AppDatabase extends _$AppDatabase {
     required int projectId,
     required String body,
   }) async {
+    final chapter = await getChapter(chapterId);
+    if (chapter == null) return;
+    if (chapter.projectId != projectId) {
+      throw StateError('章节不属于指定项目');
+    }
+    await transaction(() => _reindexParagraphs(
+          chapterId: chapterId,
+          projectId: projectId,
+          body: body,
+        ));
+  }
+
+  Future<void> _reindexParagraphs({
+    required int chapterId,
+    required int projectId,
+    required String body,
+  }) async {
     final drafts = splitParagraphs(body);
     // FTS 里是旧段落 id，必须在删段落之前清掉（外部内容表不会跟着级联）
     final stale = await _paragraphIdsOfChapter(chapterId);
-    await transaction(() async {
-      await _deleteFtsRows(stale);
-      await (delete(paragraphs)..where((t) => t.chapterId.equals(chapterId))).go();
-      if (drafts.isEmpty) return;
-      await batch((b) => b.insertAll(
-            paragraphs,
-            drafts.map((draft) => ParagraphsCompanion.insert(
-                  chapterId: chapterId,
-                  projectId: projectId,
-                  index: draft.index,
-                  start: draft.start,
-                  end: draft.end,
-                  content: draft.text,
-                )),
-          ));
-      if (!_ftsAvailable) return;
-      try {
-        await customStatement(
-          'INSERT INTO paragraph_fts(rowid, content) '
-          'SELECT id, content FROM paragraphs WHERE chapter_id = ?',
-          [chapterId],
-        );
-      } catch (_) {
-        // FTS 索引是派生数据：写不进去也不能让正文保存失败，下次全量重建会补上。
-      }
-    });
+    await _deleteFtsRows(stale);
+    await (delete(paragraphs)..where((t) => t.chapterId.equals(chapterId))).go();
+    if (drafts.isEmpty) return;
+    await batch((b) => b.insertAll(
+          paragraphs,
+          drafts.map((draft) => ParagraphsCompanion.insert(
+                chapterId: chapterId,
+                projectId: projectId,
+                index: draft.index,
+                start: draft.start,
+                end: draft.end,
+                content: draft.text,
+              )),
+        ));
+    if (!_ftsAvailable) return;
+    try {
+      await customStatement(
+        'INSERT INTO paragraph_fts(rowid, content) '
+        'SELECT id, content FROM paragraphs WHERE chapter_id = ?',
+        [chapterId],
+      );
+    } catch (_) {
+      // FTS 索引是派生数据：写不进去也不能让正文保存失败，下次全量重建会补上。
+    }
   }
 
   /// 老库或同步导入的章节补建段落索引。
@@ -1078,23 +1099,38 @@ class AppDatabase extends _$AppDatabase {
 
   /// 老库补建正文提及索引（一次性，之后随保存增量维护）。
   ///
-  /// 具体实现在 domain/text/mention_backfill.dart：数据层不反向依赖实体匹配器。
-  Future<List<Chapter>> chaptersWithoutMentions({int limit = 500}) async {
+  /// [afterId] 是持久化游标：即使某章正文为空、没有实体或没有命中，
+  /// 也要让游标越过它，否则每次启动都会重复扫描同一批章节，limit 到了
+  /// 还会把后面的章节永久挡住。具体匹配实现在 domain/text/mention_backfill.dart。
+  Future<List<Chapter>> chaptersWithoutMentions({
+    int limit = 500,
+    int afterId = 0,
+  }) async {
     final rows = await customSelect(
-      'SELECT * FROM chapters c WHERE NOT EXISTS '
+      'SELECT * FROM chapters c WHERE c.id > ? AND NOT EXISTS '
       '(SELECT 1 FROM mentions m WHERE m.chapter_id = c.id) '
-      'ORDER BY c."index" LIMIT ?',
-      variables: [Variable.withInt(limit)],
+      'ORDER BY c.id LIMIT ?',
+      variables: [Variable.withInt(afterId), Variable.withInt(limit)],
       readsFrom: {chapters, mentions},
     ).get();
     return Future.wait(rows.map(chapters.mapFromRow));
   }
 
-  /// 同步整库还原后调用：段落/FTS 由导入方重建，水位线清掉，让下次启动从头补扫
+  /// 提及索引补建的持久化游标。没有游标表示从第一章开始。
+  Future<int> mentionsBackfillCursor() async =>
+      int.tryParse(await getSetting(_mentionsBackfillKey) ?? '') ?? 0;
+
+  Future<void> setMentionsBackfillCursor(int chapterId) async {
+    if (chapterId <= 0) return;
+    await setSetting(_mentionsBackfillKey, '$chapterId');
+  }
+
+  /// 同步整库还原后调用：段落/FTS/提及由导入方重建，水位线清掉，让下次启动从头补扫
   /// （否则被覆盖的旧章 id 低于水位会被漏掉）。
   Future<void> resetIndexBackfillMarkers() async {
     await removeSetting(_paragraphBackfillKey);
     await removeSetting(_ftsBackfillKey);
+    await removeSetting(_mentionsBackfillKey);
   }
 
   /// 正文检索。[entityId] 非空时只在该实体出现过的段落里找。
@@ -1590,6 +1626,9 @@ class AppDatabase extends _$AppDatabase {
     }
     if (touchProjectAfter) await touchProject(projectId);
   }
+
+  Future<void> deleteBookPlan(int projectId) =>
+      (delete(bookPlans)..where((t) => t.projectId.equals(projectId))).go();
 
   Stream<List<Volume>> watchVolumes(int projectId) => (select(volumes)
         ..where((t) => t.projectId.equals(projectId))

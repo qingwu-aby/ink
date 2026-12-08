@@ -1,3 +1,4 @@
+import '../../core/utils/text_utils.dart';
 import '../../data/db/app_database.dart';
 
 /// 正文里的实体识别器。
@@ -9,15 +10,21 @@ class EntityMatcher {
     final needles = <String, int>{};
     for (final entity in entities) {
       final name = entity.name.trim();
-      if (name.isNotEmpty) needles[name] = entity.id;
+      if (name.isNotEmpty) needles[name.toLowerCase()] = entity.id;
       for (final alias in _parseAliases(entity.aliases)) {
         // 先到先得：重名时以先建档案的实体为准（冲突本身由校验 R3 报出来）
-        needles.putIfAbsent(alias, () => entity.id);
+        needles.putIfAbsent(alias.toLowerCase(), () => entity.id);
       }
     }
     _needles = needles;
 
-    final sorted = needles.keys.toList()..sort((a, b) => b.length.compareTo(a.length));
+    final sorted = <String>{
+      for (final entity in entities) ...[
+        if (entity.name.trim().isNotEmpty) entity.name.trim(),
+        ..._parseAliases(entity.aliases),
+      ],
+    }.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
     // 单字命中率太吵，且容易误伤，只保留两字以上
     final usable = sorted.where((s) => s.length >= 2).toList();
     _pattern = usable.isEmpty
@@ -37,7 +44,7 @@ class EntityMatcher {
     final spans = <MentionSpan>[];
     for (final match in pattern.allMatches(text)) {
       final surface = match[0]!;
-      final entityId = _needles[surface] ?? _needles[surface.toLowerCase()];
+      final entityId = _needles[surface.toLowerCase()];
       if (entityId == null) continue;
       spans.add(MentionSpan(
         entityId: entityId,
@@ -58,17 +65,5 @@ class EntityMatcher {
     return seen.toList();
   }
 
-  static List<String> _parseAliases(String raw) {
-    final text = raw.trim();
-    if (text.isEmpty || text == '[]') return const [];
-    if (text.startsWith('[')) {
-      final inner = text.substring(1, text.length - 1);
-      return inner
-          .split(',')
-          .map((e) => e.replaceAll('"', '').trim())
-          .where((e) => e.isNotEmpty)
-          .toList();
-    }
-    return text.split(RegExp(r'[,，、/]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-  }
+  static List<String> _parseAliases(String raw) => parseStringList(raw);
 }
