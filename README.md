@@ -1,28 +1,19 @@
-<div align="center">
+<p align="center"><img src="docs/shots/24-logo-app.png" width="76" alt="可道"></p>
 
-<img src="docs/shots/24-logo-app.png" width="76" alt="可道">
+<h1 align="center">可道 · 长篇小说工作台</h1>
 
-# 可道 · 长篇小说工作台
-
-**写到四十万字，人物还在手里，伏笔还没丢。**
-
-一份本地 SQLite、一套 Flutter 代码，同时交付 Windows 桌面版与 Android 版。
-写正文时顺手把人与人的关系记下来，回头校对时让机器提醒你哪里前后不一致。
-
-</div>
+<p align="center"><strong>写到四十万字，人物还在手里，伏笔还没丢。</strong><br>
+一份本地 SQLite、一套 Flutter 代码，同时交付 Windows 桌面版与 Android 版。<br>
+写正文时顺手把人与人的关系记下来，回头校对时让机器提醒你哪里前后不一致。</p>
 
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4) ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84) ![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B) ![SQLite](https://img.shields.io/badge/SQLite-Drift-003B57) ![Version](https://img.shields.io/badge/version-1.5.0%2B5-9C6B4F) ![Tests](https://img.shields.io/badge/tests-250%20passing-2E7D32)
 
 ---
 
-<div align="center">
-
 | Windows 桌面版 | Android 版 |
 | :---: | :---: |
 | <img src="docs/shots/win-03-overview.png" width="600"> | <img src="docs/shots/android-01-shelf.png" width="200"> |
 | 概览：健康度、规模、最近章节与未回收伏笔 | 书架：字数进度、实体与关系规模、类型构成 |
-
-</div>
 
 ---
 
@@ -212,13 +203,11 @@ API Key 存在系统钥匙串（取不到时退回本地库），除你主动触
 
 > 同一套页面在手机上的样子：底部六个 tab（总纲 / 概览 / 图谱 / 实体 / 正文 / 校对），由 GoRouter 按屏宽切换布局。
 
-<div align="center">
-
+<p align="center">
 <img src="docs/shots/android-01-shelf.png" width="176"> <img src="docs/shots/android-02-outline.png" width="176"> <img src="docs/shots/android-03-overview.png" width="176"> <img src="docs/shots/android-04-graph.png" width="176">
-
+<br>
 <img src="docs/shots/android-05-entities.png" width="176"> <img src="docs/shots/android-06-editor.png" width="176"> <img src="docs/shots/android-07-lint.png" width="176">
-
-</div>
+</p>
 
 <br>
 
