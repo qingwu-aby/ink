@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" role="img" aria-label="写作闭环">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#171614"/><stop offset="1" stop-color="#0d0d0c"/></linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#2a2522"/><stop offset="1" stop-color="#1c1a18"/></linearGradient>
+    <pattern id="dots" width="34" height="34" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#e9d8bd" opacity=".10"/></pattern>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    
+    <style>
+      .t{font-family:"Microsoft YaHei UI","Noto Sans CJK SC","PingFang SC",sans-serif;fill:#efe9df}
+      .s{font-family:"Microsoft YaHei UI","Noto Sans CJK SC","PingFang SC",sans-serif;fill:#b3aa9d;font-size:16px}
+      .k{font-family:"Microsoft YaHei UI","Noto Sans CJK SC","PingFang SC",sans-serif;fill:#8b8375;font-size:12.5px;letter-spacing:.5px}
+      .n{font-family:"Microsoft YaHei UI","Noto Sans CJK SC","PingFang SC",sans-serif;fill:#efe9df;font-size:23px;font-weight:700}
+      .d{font-family:"Microsoft YaHei UI","Noto Sans CJK SC","PingFang SC",sans-serif;fill:#b3aa9d;font-size:14px}
+      .e{font-family:"Microsoft YaHei UI","Noto Sans CJK SC","PingFang SC",sans-serif;font-size:13px;fill:#b3aa9d}
+      .island{fill:none;stroke-width:1.5;stroke-dasharray:9 11;opacity:.5}
+      .pill{fill:#141210;stroke-width:1;opacity:.92}
+    </style>
+  </defs>
+  <rect width="1280" height="800" fill="url(#paper)"/>
+  <rect width="1280" height="800" fill="url(#dots)"/>
+  <text x="64" y="62" class="t" font-size="31" font-weight="700" letter-spacing="1">可道 · 写作闭环</text>
+  <text x="64" y="96" class="s">建图 → 写作 → 校对 → 回填：一次闭环只需一个下午，却能少一次翻旧稿</text>
+<circle cx="640" cy="430" r="132" fill="#1b1815" stroke="#d6ae5b" stroke-width="1.6" filter="url(#glow)"/><text x="640" y="416" text-anchor="middle" class="n" font-size="24">同一份本地库</text><text x="640" y="444" text-anchor="middle" class="d">mopu.sqlite</text><text x="640" y="472" text-anchor="middle" class="k">离线 · 可备份 · 可搬走</text>  <g><rect x="96" y="210" width="300" height="118" rx="18" fill="url(#card)" stroke="#d66b58" stroke-width="1.7" filter="url(#glow)"/>
+    <text x="118" y="248" class="k" font-size="20" fill="#d66b58">①</text>
+    <text x="154" y="250" class="n" font-size="23">建图</text>
+    <text x="118" y="288" class="d">实体档案 + 带章节区间的 关系</text>
+    <text x="118" y="312" class="k">先有名字，才有高亮</text>
+  </g>  <g><rect x="884" y="210" width="300" height="118" rx="18" fill="url(#card)" stroke="#68b7a4" stroke-width="1.7" filter="url(#glow)"/>
+    <text x="906" y="248" class="k" font-size="20" fill="#68b7a4">②</text>
+    <text x="942" y="250" class="n" font-size="23">写正文</text>
+    <text x="906" y="288" class="d">名字按类型染色，点一下看档案</text>
+    <text x="906" y="312" class="k">正文是唯一输入</text>
+  </g>  <g><rect x="884" y="552" width="300" height="118" rx="18" fill="url(#card)" stroke="#d6ae5b" stroke-width="1.7" filter="url(#glow)"/>
+    <text x="906" y="590" class="k" font-size="20" fill="#d6ae5b">③</text>
+    <text x="942" y="592" class="n" font-size="23">校对</text>
+    <text x="906" y="630" class="d">18 条一致性规则 + 健康度</text>
+    <text x="906" y="654" class="k">只报真会让读者出戏的错</text>
+  </g>  <g><rect x="96" y="552" width="300" height="118" rx="18" fill="url(#card)" stroke="#a294c9" stroke-width="1.7" filter="url(#glow)"/>
+    <text x="118" y="590" class="k" font-size="20" fill="#a294c9">④</text>
+    <text x="154" y="592" class="n" font-size="23">回填</text>
+    <text x="118" y="630" class="d">出场次数 / 末次提及 / 缺场提醒</text>
+    <text x="118" y="654" class="k">图谱与正文永远同步</text>
+  </g><line x1="396" y1="250" x2="876" y2="250" stroke="#68b7a4" stroke-width="2.4" stroke-linecap="round" marker-end="url(#a-teal)" opacity=".9"/><g><rect class="pill" x="556" y="216" width="168" height="26" rx="13" stroke="#68b7a4"/><text x="640.0" y="234" text-anchor="middle" class="e" fill="#e9e2d6" font-size="13">写的时候不离开正文</text></g><line x1="1074" y1="328" x2="1074" y2="544" stroke="#d6ae5b" stroke-width="2.4" stroke-linecap="round" marker-end="url(#a-gold)" opacity=".9"/><g><rect class="pill" x="1084" y="424" width="152" height="26" rx="13" stroke="#d6ae5b"/><text x="1160.0" y="442" text-anchor="middle" class="e" fill="#e9e2d6" font-size="13">写完一章就扫一遍</text></g><line x1="876" y1="610" x2="396" y2="610" stroke="#a294c9" stroke-width="2.4" stroke-linecap="round" marker-end="url(#a-violet)" opacity=".9"/><g><rect class="pill" x="556" y="576" width="160" height="26" rx="13" stroke="#a294c9"/><text x="636.0" y="594" text-anchor="middle" class="e" fill="#e9e2d6" font-size="13">结论写回实体与关系</text></g><line x1="246" y1="544" x2="246" y2="328" stroke="#d66b58" stroke-width="2.4" stroke-linecap="round" marker-end="url(#a-cinnabar)" opacity=".9"/><g><rect class="pill" x="166" y="424" width="140" height="26" rx="13" stroke="#d66b58"/><text x="236.0" y="442" text-anchor="middle" class="e" fill="#e9e2d6" font-size="13">下一章重新调档</text></g><text x="64" y="742" class="d">这个环每转一次，图谱就厚一层；转十次之后，四十万字的世界观仍然查得到出处。</text></svg>
