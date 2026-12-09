@@ -1,3 +1,4 @@
+import '../import/markdown_text.dart';
 import '../taxonomy.dart';
 
 /// 一份「设定文档」解析出来的东西：世界观整段 + 设定条目 + 条目间关系。
@@ -251,7 +252,7 @@ abstract final class LoreParser {
   static String? _headingTitle(String line) {
     final md = RegExp(r'^#{1,6}\s+(.+?)\s*#*\s*$').firstMatch(line);
     if (md != null) {
-      final title = md.group(1)!.trim();
+      final title = MarkdownText.toPlain(md.group(1)!).trim();
       return title.isEmpty ? null : title;
     }
     final bracket = RegExp(r'^【\s*(.+?)\s*】\s*[:：]?\s*$').firstMatch(line);
@@ -504,14 +505,14 @@ abstract final class LoreParser {
   }
 
   static ({String name, List<String> aliases}) _splitAliases(String left) {
-    var base = left.trim();
+    var base = MarkdownText.toPlain(left).trim();
     final aliases = <String>[];
     final parens = RegExp(r'[（(]([^）)]*)[）)]').allMatches(base).toList();
     for (final match in parens) {
       final inner = match.group(1)!.trim();
       if (inner.isEmpty) continue;
       for (final part in inner.split(RegExp(r'[、,，/|;；]'))) {
-        final alias = part
+        final alias = MarkdownText.toPlain(part)
             .trim()
             .replaceFirst(RegExp(r'^(?:别名|又名|别称|外号|绰号|本名|原名|化名|字|号|小名|俗称)\s*[:：]?'), '')
             .replaceAll(RegExp(r'^[：:、]+|[：:、]+$'), '')
@@ -529,7 +530,7 @@ abstract final class LoreParser {
   }
 
   static String _cleanSummary(String raw) {
-    return raw
+    return MarkdownText.toPlain(raw)
         .replaceFirst(RegExp(r'^[\s:：\-—·、]+'), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();

@@ -1,3 +1,5 @@
+import 'markdown_text.dart';
+
 /// 一段待导入的章节草稿。
 class DraftChapter {
   const DraftChapter({required this.title, required this.body});
@@ -9,6 +11,9 @@ class DraftChapter {
 }
 
 /// 把一整份 txt / md 稿件切成章节。只认「明显是标题」的行，宁可少切不可误切。
+///
+/// 切完之后正文会过一遍 [MarkdownText.toPlain]：导入 `.md` 时 `**重点**`、
+/// `## 标题`、`> 引用` 这类记号不应该作为正文进到编辑器里。
 abstract final class ChapterSplitter {
   static final _headingPatterns = <RegExp>[
     // 第一章 / 第 12 节 / 第三回 / 卷二 ...
@@ -32,7 +37,7 @@ abstract final class ChapterSplitter {
       }
     }
     if (marks.isEmpty) {
-      return [DraftChapter(title: '第1章', body: text.trim())];
+      return [DraftChapter(title: '第1章', body: MarkdownText.toPlain(text))];
     }
 
     // 去重 + 按位置排序（不同规则可能命中同一行）
@@ -46,7 +51,7 @@ abstract final class ChapterSplitter {
     final drafts = <DraftChapter>[];
 
     // 第一个标题之前的正文，够长才算「开篇」
-    final head = text.substring(0, unique.first.start).trim();
+    final head = MarkdownText.toPlain(text.substring(0, unique.first.start));
     if (head.length > 30) {
       drafts.add(DraftChapter(title: '开篇', body: head));
     }
@@ -55,7 +60,7 @@ abstract final class ChapterSplitter {
       final mark = unique[i];
       final end = i + 1 < unique.length ? unique[i + 1].start : text.length;
       final title = _cleanTitle(text.substring(mark.start, mark.end));
-      final body = text.substring(mark.end, end).trim();
+      final body = MarkdownText.toPlain(text.substring(mark.end, end));
       drafts.add(DraftChapter(
         title: title.isEmpty ? '第${drafts.length + 1}章' : title,
         body: body,
@@ -67,7 +72,8 @@ abstract final class ChapterSplitter {
     return nonEmpty.isEmpty ? drafts : nonEmpty;
   }
 
-  static String _cleanTitle(String raw) => raw
+  /// 标题也过一遍：md 的 `## 第一章 [归途](url)` 只留「第一章 归途」。
+  static String _cleanTitle(String raw) => MarkdownText.toPlain(raw)
       .replaceAll(RegExp(r'^#+\s*'), '')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();

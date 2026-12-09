@@ -23,6 +23,7 @@ dependencies:
   flutter_secure_storage: ^11.0.0
   archive: ^4.0.2
   xml: ^6.5.0
+  markdown: ^7.3.1
 
 dev_dependencies:
   # Windows 商店 / 安装包：把 flutter build windows 的产物打成 MSIX。

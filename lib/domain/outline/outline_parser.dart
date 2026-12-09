@@ -1,4 +1,5 @@
 import '../../core/utils/chapter_patterns.dart';
+import '../import/markdown_text.dart';
 
 /// 从一份大纲文档里解析出来的一章。
 ///
@@ -293,7 +294,7 @@ abstract final class OutlineParser {
       level = md.group(1)!.length;
       text = md.group(2)!.trim();
     }
-    text = text.replaceAll(RegExp(r'^\*\*|\*\*$'), '').trim();
+    text = MarkdownText.toPlain(text).trim();
     if (text.isEmpty) return null;
 
     // 卷/部/篇、Part：不是章节
@@ -606,14 +607,17 @@ class _Builder {
 
   OutlineChapterDraft build() => OutlineChapterDraft(
         number: number,
-        title: title.trim(),
-        goal: goal.trim(),
-        conflict: conflict.trim(),
-        hook: hook.trim(),
-        payoff: payoff.trim(),
-        pov: pov.trim(),
-        summary: summary.trim(),
-        note: note.trim(),
+        title: _plain(title),
+        goal: _plain(goal),
+        conflict: _plain(conflict),
+        hook: _plain(hook),
+        payoff: _plain(payoff),
+        pov: _plain(pov),
+        summary: _plain(summary),
+        note: _plain(note),
         wordBudget: wordBudget,
       );
+
+  /// 表格单元格里也可能带 `**重点**`，落库前统一抹平。
+  static String _plain(String raw) => MarkdownText.toPlain(raw).trim();
 }
