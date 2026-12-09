@@ -64,3 +64,5 @@ android/app/*.keystore
 # 本地发布产物（便携包 / MSIX / 校验和）
 /dist/
 
+# 本机构建产生的临时文件（日志 / 下载的 SDK 包 / 渲染中间件）
+/artifacts/
