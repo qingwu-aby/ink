@@ -4,12 +4,14 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -SkipMsix
 #   powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Flutter "C:\flutter"
+#   powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -NoMirror   # 直连 pub.dev，不走国内镜像
 #
 # 前置：Visual Studio 2022 且勾选「使用 C++ 的桌面开发」工作负载。
 
 param(
   [string]$Flutter = $env:FLUTTER_ROOT,
-  [switch]$SkipMsix
+  [switch]$SkipMsix,
+  [switch]$NoMirror
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,9 +30,11 @@ if (-not $Flutter -or -not (Test-Path (Join-Path $Flutter "bin\flutter.bat"))) {
 }
 $env:Path = "$Flutter\bin;$env:Path"
 
-# 国内网络走镜像；能直连 pub.dev 的可删掉这两行。
-$env:PUB_HOSTED_URL = "https://pub.flutter-io.cn"
-$env:FLUTTER_STORAGE_BASE_URL = "https://storage.flutter-io.cn"
+# 国内网络默认走镜像；能直连 pub.dev 的传 -NoMirror 跳过，或自行删掉这两行。
+if (-not $NoMirror) {
+  $env:PUB_HOSTED_URL = "https://pub.flutter-io.cn"
+  $env:FLUTTER_STORAGE_BASE_URL = "https://storage.flutter-io.cn"
+}
 
 & flutter --version
 & flutter pub get

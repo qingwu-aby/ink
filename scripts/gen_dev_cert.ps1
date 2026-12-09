@@ -1,4 +1,4 @@
-# 生成本地自签代码签名证书（用于 MSIX 侧载测试 / 本地分发）。
+﻿# 生成本地自签代码签名证书（用于 MSIX 侧载测试 / 本地分发）。
 # 产出：build/certs/kedao_dev.pfx（含私钥，已 gitignore）、build/certs/kedao_dev.cer（公钥）。
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File scripts\gen_dev_cert.ps1
 $ErrorActionPreference = 'Stop'

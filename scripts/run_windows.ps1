@@ -3,9 +3,11 @@
 # 用法（PowerShell）：
 #   powershell -ExecutionPolicy Bypass -File scripts\run_windows.ps1
 #   额外参数直接透传： ... -File scripts\run_windows.ps1 --release
+#   -NoMirror：直连 pub.dev，不走国内镜像
 
 param(
   [string]$Flutter = $env:FLUTTER_ROOT,
+  [switch]$NoMirror,
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$Extra
 )
@@ -25,7 +27,10 @@ if (-not $Flutter -or -not (Test-Path (Join-Path $Flutter "bin\flutter.bat"))) {
   throw "找不到 Flutter：$Flutter。用 -Flutter 指定 SDK 目录，或把 flutter 加进 PATH。"
 }
 $env:Path = "$Flutter\bin;$env:Path"
-$env:PUB_HOSTED_URL = "https://pub.flutter-io.cn"
-$env:FLUTTER_STORAGE_BASE_URL = "https://storage.flutter-io.cn"
+# 国内网络默认走镜像；能直连 pub.dev 的传 -NoMirror 跳过。
+if (-not $NoMirror) {
+  $env:PUB_HOSTED_URL = "https://pub.flutter-io.cn"
+  $env:FLUTTER_STORAGE_BASE_URL = "https://storage.flutter-io.cn"
+}
 
 & flutter run -d windows @Extra
