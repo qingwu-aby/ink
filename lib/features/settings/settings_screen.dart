@@ -103,7 +103,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   value: _enabled,
                   onChanged: (value) => setState(() => _enabled = value),
                   title: Text('启用 AI 助手', style: context.texts.titleMedium),
-                  subtitle: Text('API Key 只存在本机钥匙串里',
+                  subtitle: Text('API Key 只存在本机数据库里，不参与同步',
                       style: context.texts.labelSmall),
                 ),
                 const SizedBox(height: 6),

@@ -5,20 +5,33 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../data/db/app_database.dart';
 import '../../domain/llm/llm_client.dart';
+import 'local_secrets.dart';
 
-/// AI 配置的持久化：普通字段进 SQLite，API Key 优先进系统钥匙串。
+/// AI 配置的持久化：全部字段都进本地 SQLite。
+///
+/// API Key 以前放在系统钥匙串，安卓备份还原/重装后会读不出来；现在跟其它字段
+/// 一样落在库文件里，见 [LocalSecretStore] 的说明。
 class AiSettingsStore {
   AiSettingsStore(this._db, {FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _secrets = LocalSecretStore(
+          _db,
+          localKey: _kLocalKey,
+          legacyKeychainKey: _kLegacyKeychainKey,
+          legacyFallbackKey: '$_kLegacyKeychainKey.fallback',
+          legacyStorage: storage,
+        );
 
   final AppDatabase _db;
-  final FlutterSecureStorage _storage;
+  final LocalSecretStore _secrets;
 
   static const _kEnabled = 'ai.enabled';
   static const _kProvider = 'ai.provider';
   static const _kBaseUrl = 'ai.baseUrl';
   static const _kModel = 'ai.model';
-  static const _kKeychainKey = 'mopu_llm_api_key';
+
+  /// 本地库里的 API Key 键；老的 `mopu_llm_api_key` 只用于一次性迁移。
+  static const _kLocalKey = 'ai.apiKey';
+  static const _kLegacyKeychainKey = 'mopu_llm_api_key';
   static const _kCatalog = 'ai.catalog';
   static const _kSession = 'ai.sessionId';
 
@@ -26,8 +39,10 @@ class AiSettingsStore {
 
   Future<LlmConfig> load() async {
     final provider = await _db.getSetting(_kProvider) ?? 'deepseek';
-    final baseUrl = await _db.getSetting(_kBaseUrl) ?? LlmConfig.presets[provider]!.baseUrl;
-    final model = await _db.getSetting(_kModel) ?? LlmConfig.presets[provider]!.defaultModel;
+    final baseUrl =
+        await _db.getSetting(_kBaseUrl) ?? LlmConfig.presets[provider]!.baseUrl;
+    final model = await _db.getSetting(_kModel) ??
+        LlmConfig.presets[provider]!.defaultModel;
     final config = LlmConfig(
       provider: provider,
       baseUrl: baseUrl,
@@ -108,31 +123,7 @@ class AiSettingsStore {
     await writeKey(config.apiKey);
   }
 
-  /// 钥匙串在部分桌面环境会抛异常，此时退回到本地库里存（仍是单机本地文件）。
-  Future<String?> readKey() async {
-    try {
-      final value = await _storage.read(key: _kKeychainKey);
-      if (value != null && value.isNotEmpty) return value;
-    } catch (_) {
-      // 忽略，走回退
-    }
-    return _db.getSetting('$_kKeychainKey.fallback');
-  }
+  Future<String?> readKey() => _secrets.read();
 
-  Future<void> writeKey(String key) async {
-    final trimmed = key.trim();
-    if (trimmed.isEmpty) {
-      try {
-        await _storage.delete(key: _kKeychainKey);
-      } catch (_) {}
-      await _db.removeSetting('$_kKeychainKey.fallback');
-      return;
-    }
-    try {
-      await _storage.write(key: _kKeychainKey, value: trimmed);
-      await _db.removeSetting('$_kKeychainKey.fallback');
-    } catch (_) {
-      await _db.setSetting('$_kKeychainKey.fallback', trimmed);
-    }
-  }
+  Future<void> writeKey(String key) => _secrets.write(key);
 }

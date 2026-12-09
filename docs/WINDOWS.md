@@ -7,7 +7,7 @@
 
 | 方面 | 行为 |
 | --- | --- |
-| 窗口 | 标题「可道 · 长篇小说工作台」；首屏 1360×900，按工作区居中（避开任务栏）；最小 1024×680（随 DPI 缩放） |
+| 窗口 | 标题「可道」；首屏 1360×900，按工作区居中（避开任务栏）；最小 1024×680（随 DPI 缩放） |
 | 单实例 | 命名互斥量 `Local\KedaoMopu.SingleInstance`；重复启动会唤起已有窗口，不会开第二个进程抢 SQLite |
 | 标题栏主题 | `DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE)` 跟随系统深浅色；`WM_SETTINGCHANGE` 时实时刷新 |
 | 字体 | 界面 Segoe UI（回退 Microsoft YaHei UI）；正文宋体（SimSun） |
@@ -76,7 +76,7 @@ flutter build windows --release
 
 ```yaml
 msix_config:
-  display_name: 可道 · 长篇小说工作台
+  display_name: 可道
   publisher_display_name: Kedao
   identity_name: com.kedao.mopu
   msix_version: 1.1.0.0

@@ -78,7 +78,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     context, '3', '导入后如果想回退，把 .bak 文件改回 mopu.sqlite 再重启即可。'),
                 const SizedBox(height: 4),
                 Text(
-                  '备份不含 AI 密钥：那些存在系统安全存储（secure storage）里，不会写进数据库。',
+                  '备份就是本机数据库文件，因此也含本机保存的 API Key 与同步 Token；'
+                  '这份 zip 只在你主动导出时生成，不会自动外发，请自己保管。',
                   style: context.texts.labelSmall,
                 ),
               ],

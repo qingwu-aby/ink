@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../core/utils/ids.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/sync/github_client.dart';
+import 'local_secrets.dart';
 
 /// 同步配置：仓库地址、分支、Token。
 class SyncSettings {
@@ -25,7 +26,8 @@ class SyncSettings {
     return parsed == null ? repository : '${parsed.$1}/${parsed.$2}';
   }
 
-  SyncSettings copyWith({String? repository, String? branch, String? token}) => SyncSettings(
+  SyncSettings copyWith({String? repository, String? branch, String? token}) =>
+      SyncSettings(
         repository: repository ?? this.repository,
         branch: branch ?? this.branch,
         token: token ?? this.token,
@@ -36,10 +38,16 @@ class SyncSettings {
 
 class SyncSettingsStore {
   SyncSettingsStore(this._db, {FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _secrets = LocalSecretStore(
+          _db,
+          localKey: _kLocalKey,
+          legacyKeychainKey: _kLegacyKeychainKey,
+          legacyFallbackKey: '$_kLegacyKeychainKey.fallback',
+          legacyStorage: storage,
+        );
 
   final AppDatabase _db;
-  final FlutterSecureStorage _storage;
+  final LocalSecretStore _secrets;
 
   static const _kRepo = 'sync.repository';
   static const _kBranch = 'sync.branch';
@@ -50,7 +58,10 @@ class SyncSettingsStore {
   static const _kLastAttempt = 'sync.lastAttemptAt';
   static const _kAutoError = 'sync.lastAutoError';
   static const _kAutoErrorAt = 'sync.lastAutoErrorAt';
-  static const _keychainKey = 'mopu_sync_token';
+
+  /// Token 落在本地库：以前放钥匙串，重装/备份还原后会丢（书还在、配置没了）。
+  static const _kLocalKey = 'sync.token';
+  static const _kLegacyKeychainKey = 'mopu_sync_token';
 
   Future<SyncSettings> load() async {
     return SyncSettings(
@@ -62,7 +73,8 @@ class SyncSettingsStore {
 
   Future<void> save(SyncSettings settings) async {
     await _db.setSetting(_kRepo, settings.repository.trim());
-    await _db.setSetting(_kBranch, settings.branch.trim().isEmpty ? 'main' : settings.branch.trim());
+    await _db.setSetting(_kBranch,
+        settings.branch.trim().isEmpty ? 'main' : settings.branch.trim());
     await writeToken(settings.token);
   }
 
@@ -83,7 +95,8 @@ class SyncSettingsStore {
   /// 每天自动同步（默认开）。真正连网前还会再检查「距上次是否满 24 小时」。
   Future<bool> autoDaily() async => (await _db.getSetting(_kAutoDaily)) != '0';
 
-  Future<void> setAutoDaily(bool value) => _db.setSetting(_kAutoDaily, value ? '1' : '0');
+  Future<void> setAutoDaily(bool value) =>
+      _db.setSetting(_kAutoDaily, value ? '1' : '0');
 
   /// 上次尝试时间：失败时也要记，避免每次回到前台都重试。
   Future<DateTime?> lastAttemptAt() async {
@@ -118,32 +131,9 @@ class SyncSettingsStore {
     return created;
   }
 
-  Future<String?> readToken() async {
-    try {
-      final value = await _storage.read(key: _keychainKey);
-      if (value != null && value.isNotEmpty) return value;
-    } catch (_) {
-      // 钥匙串不可用，走回退
-    }
-    return _db.getSetting('$_keychainKey.fallback');
-  }
+  Future<String?> readToken() => _secrets.read();
 
-  Future<void> writeToken(String token) async {
-    final trimmed = token.trim();
-    if (trimmed.isEmpty) {
-      try {
-        await _storage.delete(key: _keychainKey);
-      } catch (_) {}
-      await _db.removeSetting('$_keychainKey.fallback');
-      return;
-    }
-    try {
-      await _storage.write(key: _keychainKey, value: trimmed);
-      await _db.removeSetting('$_keychainKey.fallback');
-    } catch (_) {
-      await _db.setSetting('$_keychainKey.fallback', trimmed);
-    }
-  }
+  Future<void> writeToken(String token) => _secrets.write(token);
 }
 
 /// 同步文件在仓库里的路径。放在固定目录下，将来要放别的东西也好扩展。
@@ -183,8 +173,10 @@ class SyncConflict {
   static SyncConflict fromJson(Map<String, dynamic> json) => SyncConflict(
         syncId: '${json['syncId'] ?? ''}',
         title: '${json['title'] ?? ''}',
-        localUpdatedAt: DateTime.tryParse('${json['local']}') ?? DateTime.fromMillisecondsSinceEpoch(0),
-        remoteUpdatedAt: DateTime.tryParse('${json['remote']}') ?? DateTime.fromMillisecondsSinceEpoch(0),
+        localUpdatedAt: DateTime.tryParse('${json['local']}') ??
+            DateTime.fromMillisecondsSinceEpoch(0),
+        remoteUpdatedAt: DateTime.tryParse('${json['remote']}') ??
+            DateTime.fromMillisecondsSinceEpoch(0),
       );
 }
 
@@ -247,7 +239,8 @@ class SyncOutcome {
         'commitSha': commitSha,
         'at': at.toUtc().toIso8601String(),
         'notes': notes,
-        if (conflicts.isNotEmpty) 'conflicts': [for (final c in conflicts) c.toJson()],
+        if (conflicts.isNotEmpty)
+          'conflicts': [for (final c in conflicts) c.toJson()],
       });
 
   static SyncOutcome? decode(String? raw) {

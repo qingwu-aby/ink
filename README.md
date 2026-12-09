@@ -1,12 +1,12 @@
 <p align="center"><img src="docs/shots/24-logo-app.png" width="76" alt="可道"></p>
 
-<h1 align="center">可道 · 长篇小说工作台</h1>
+<h1 align="center">可道</h1>
 
 <p align="center"><strong>写到四十万字，人物还在手里，伏笔还没丢。</strong><br>
 一份本地 SQLite、一套 Flutter 代码，同时交付 Windows 桌面版与 Android 版。<br>
 写正文时顺手把人与人的关系记下来，回头校对时让机器提醒你哪里前后不一致。</p>
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4) ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84) ![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B) ![SQLite](https://img.shields.io/badge/SQLite-Drift-003B57) ![Version](https://img.shields.io/badge/version-1.5.0%2B5-9C6B4F) ![Tests](https://img.shields.io/badge/tests-250%20passing-2E7D32)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4) ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84) ![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B) ![SQLite](https://img.shields.io/badge/SQLite-Drift-003B57) ![Version](https://img.shields.io/badge/version-1.6.0%2B6-9C6B4F) ![Tests](https://img.shields.io/badge/tests-378%20passing-2E7D32)
 
 ---
 
@@ -28,6 +28,8 @@
 | **关系失真** | 知道「他俩后来反目」，说不出从哪一章开始 | 关系带生效区间，任意章节可回放当时的图谱 |
 
 数据只在本机：一个 `mopu.sqlite` 文件，离线可用、能备份、能搬走。
+同步 Token 与 AI Key 也写在同一份库里（不随同步文件上传），所以覆盖安装、更新、
+从本机备份还原之后都还在。
 
 ---
 
@@ -116,7 +118,7 @@
 | `messages` | `/inference/anthropic/v1/messages` | Claude / Qwen 系列 |
 | `generate-content` | `/inference/google/v1beta/models/<model>:generateContent` | Gemini 系列 |
 
-API Key 存在系统钥匙串（取不到时退回本地库），除你主动触发的请求外不会外发。
+API Key 只写本机数据库（跟正文同一份 `mopu.sqlite`），不参与同步，除你主动触发的请求外不会外发。
 
 ---
 
@@ -256,7 +258,7 @@ Android 的 Maven 仓库固定在 `android/build.gradle.kts` 里（国内镜像�
 | 平台 | 产物 | 说明 |
 | --- | --- | --- |
 | Windows | `build\windows\x64\runner\Release\kedao.exe` | 免安装直接运行，需与同目录的 DLL / `data` 一起分发 |
-| Windows | `build\windows\x64\runner\Release\kedao_1.5.0.0_x64_signed-dev.msix` | 双击安装；本地开发证书签名，首次安装要在系统里信任 |
+| Windows | `build\windows\x64\runner\Release\kedao_1.6.0.0_x64_signed-dev.msix` | 双击安装；本地开发证书签名，首次安装要在系统里信任 |
 | Android | `build\app\outputs\flutter-apk\app-release.apk` | `flutter build apk --release` 产物，含 arm64-v8a / armeabi-v7a / x86_64 |
 
 `android/key.properties` 存在时用你自己的正式签名，不存在则退回 debug 签名（可直接装、不能上架）。
@@ -370,7 +372,7 @@ lib/
 - **状态可见**：书架标题下有一行同步状态（未配置 / 尚未同步 / 3 小时前已同步 / 上次同步失败），
   点一下直达同步页。
 
-仓库地址和 Token 由你自己填，Token 只存本机钥匙串（拿不到钥匙串时退回本地库）。
+仓库地址和 Token 由你自己填，Token 跟 API Key 一样只写本机库文件，不随同步文件上传。
 仓库名、分支、权限（需要 repo scope）都在设置页里说明。
 
 ## 技术选择与取舍
@@ -379,14 +381,14 @@ lib/
 - **自研力导向**（CustomPainter + 四叉树）：需要控制节点样式、钉住、筛淡出，第三方包改不动。
 - **不做中文分词**：实体表本身就是词典，按别名最长优先扫一遍，命中率比通用分词器高，且结果完全确定。
 - **不做富文本**：Markdown 语法即可，换来长文输入性能。
-- **AI 是可关的实验特性**：失败不影响主流程；Key 优先存系统钥匙串，取不到才退回本地库。
+- **AI 是可关的实验特性**：失败不影响主流程；Key 与 Token 只存在本机库文件里，不随同步文件上传。
 
 ## 已验证环境
 
 - **Flutter 3.50.2（stable）/ Dart 3.14.2**（3.47 起 `package:flutter/material.dart` 开始标记弃用，
   analyze 里的 60 条 info 全是这一条，属于基线遗留，不影响构建；
   `flutter analyze --no-fatal-infos` 退出码 0）
-- `flutter analyze` → **0 error / 0 warning**；`flutter test` → **250 项全过**
+- `flutter analyze` → **0 error / 0 warning**；`flutter test` → **378 项全过**
 - 测试覆盖：分章、实体识别、力导向、字数统计、内存库读写、导出与 CSV 转义、docx 部件与 EPUB 结构、
   章节快照规则、**v1 → v9 迁移**（v1 建表脚本 + 逐级升级 + 新表断言）、同步编码/合并/墓碑/GitHub 客户端、
   **同步格式 v1–v4 往返与日更合并**、**总纲 / 卷 / 章纲**（卷卡片区间与字数、唯一卷序换位、删卷不删章、
@@ -397,6 +399,20 @@ lib/
 - 同步链路有一个内置的假 GitHub 服务器测试：A 设备推送、B 设备拉取并还原整本书、
   A 删除、B 跟着删、再同步一次不产生多余 commit、并发冲突抛异常后重试；
   两边各改一次时正确报冲突且不动数据，三种处理方式各自验证过
+- **2026-12-09 · 1.6.0+6 release 双端构建：密钥改存本机 + 改名「可道」**
+  - 同步 Token / AI Key 从系统钥匙串改存本机 SQLite（跟书稿同一个 `mopu.sqlite`）：
+    Android 备份还原/重装、Windows 覆盖安装之后配置都还在；旧钥匙串里的值首次启动自动迁移，
+    这两项都不写进同步文件。备份 zip 会包含它们（只在本机生成），已在「设置 → 备份」里写明。
+  - 应用名统一为「可道」，去掉「长篇小说工作台」后缀：窗口标题、MSIX 显示名、
+    Android 应用标签一致；数据目录与包标识不变，升级不丢数据。
+  - 删除项目后的提示条改为 10 秒自动消失（之前会一直停着）。
+  - 产物：`kedao_1.6.0.0_x64_signed-dev.msix`（21.18 MB，CN=Kedao Dev 自签，signtool 校验通过）、
+    `kedao_1.6.0.0_x64_unsigned.msix`、`kedao-1.6.0-windows-x64-portable.zip`（14.92 MB）、
+    `kedao-1.6.0-android.apk`（73.72 MB，versionCode 6 / versionName 1.6.0，
+    minSdk 24 / targetSdk 36，含 arm64-v8a · armeabi-v7a · x86_64）。
+    Release exe 启动实测：窗口标题「可道」、主线程响应正常、首次启动自动建库（种子示例书）。
+  - 已知：本机没做 MSIX 的实际安装（需要管理员把自签证书装进机器级存储），
+    但签名有效性与清单 `Publisher`（CN=Kedao Dev）已逐项校验。
 - **2026-12-09 · 1.5.0+5 release 双端实测**
   - **Windows**：Release 版 `kedao.exe`（最大化窗口 1573×1005）逐页点过书架 / 总纲 / 概览 / 图谱 /
     章纲 / 正文 / 速览 / 校对 / 实体档案，本文「界面实拍 · Windows」即出自该构建；

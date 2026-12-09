@@ -256,9 +256,14 @@ extension on _ProjectCard {
 
     await ref.read(projectsRepositoryProvider).deleteProject(project.id);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    // 删除提示留 10 秒给「撤销」，到点自己消失：以前这条提示会一直挂在页面上
+    // （4 秒的默认时长在多端上并不总是生效），需要再点一下才肯走。
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
       SnackBar(
         content: Text('《${project.title}》已移到回收站'),
+        duration: const Duration(seconds: 10),
         action: SnackBarAction(
           label: '撤销',
           onPressed: () =>

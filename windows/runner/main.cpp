@@ -8,7 +8,7 @@
 namespace {
 
 // 窗口标题：和 MaterialApp.title 保持一致，也是单实例查找用的键。
-constexpr wchar_t kWindowTitle[] = L"可道 · 长篇小说工作台";
+constexpr wchar_t kWindowTitle[] = L"可道";
 
 // 任务栏分组与跳转列表的身份标识。用固定 AppUserModelID 而不是让系统按 exe
 // 路径推导，是为了让 MSIX 打包版、便携版、调试版在任务栏上归成同一个应用，
